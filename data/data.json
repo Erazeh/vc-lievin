@@ -1,6 +1,6 @@
 {
  "version": 1,
- "generatedAt": "2026-11-28T22:30:50.716Z",
+ "generatedAt": "2026-11-28T23:00:54.130Z",
  "config": {
   "season": "2026/2027",
   "codent": "LIFL",
@@ -78,23 +78,23 @@
   {
    "rank": 2,
    "team": "CALAIS SES 1",
-   "pts": 12,
-   "played": 6,
+   "pts": 13,
+   "played": 7,
    "won": 4,
-   "lost": 2,
+   "lost": 3,
    "forfeits": 0,
    "r30": 2,
    "r31": 0,
    "r32": 2,
-   "r23": 2,
+   "r23": 3,
    "r13": 0,
    "r03": 0,
-   "setsFor": 16,
-   "setsAgainst": 10,
-   "setsRatio": 1.6,
-   "ptsFor": 545,
-   "ptsAgainst": 520,
-   "ptsRatio": 1.048,
+   "setsFor": 18,
+   "setsAgainst": 13,
+   "setsRatio": 1.385,
+   "ptsFor": 641,
+   "ptsAgainst": 625,
+   "ptsRatio": 1.026,
    "equipe": "4",
    "clubId": "0623082",
    "website": "http://www.stella-calais-volley.fr/"
@@ -125,6 +125,30 @@
   },
   {
    "rank": 4,
+   "team": "LIEVIN 2",
+   "pts": 10,
+   "played": 7,
+   "won": 3,
+   "lost": 4,
+   "forfeits": 0,
+   "r30": 1,
+   "r31": 0,
+   "r32": 2,
+   "r23": 3,
+   "r13": 0,
+   "r03": 1,
+   "setsFor": 15,
+   "setsAgainst": 16,
+   "setsRatio": 0.938,
+   "ptsFor": 658,
+   "ptsAgainst": 659,
+   "ptsRatio": 0.998,
+   "equipe": "1",
+   "clubId": "0628986",
+   "website": null
+  },
+  {
+   "rank": 5,
    "team": "COEUR DE FLANDRE 2",
    "pts": 9,
    "played": 6,
@@ -148,7 +172,7 @@
    "website": null
   },
   {
-   "rank": 5,
+   "rank": 6,
    "team": "OIGNIES 1",
    "pts": 9,
    "played": 6,
@@ -170,30 +194,6 @@
    "equipe": "10",
    "clubId": "0622439",
    "website": "https://www.facebook.com/etoileoigniesvolleyball/"
-  },
-  {
-   "rank": 6,
-   "team": "LIEVIN 2",
-   "pts": 8,
-   "played": 6,
-   "won": 2,
-   "lost": 4,
-   "forfeits": 0,
-   "r30": 1,
-   "r31": 0,
-   "r32": 1,
-   "r23": 3,
-   "r13": 0,
-   "r03": 1,
-   "setsFor": 12,
-   "setsAgainst": 14,
-   "setsRatio": 0.857,
-   "ptsFor": 553,
-   "ptsAgainst": 563,
-   "ptsRatio": 0.982,
-   "equipe": "1",
-   "clubId": "0628986",
-   "website": null
   },
   {
    "rank": 7,
@@ -320,6 +320,15 @@
    "mainVenue": "complexe-de-la-ferme-marchand-59430",
    "backupVenue": "salle-coubertin-59430"
   },
+  "LIEVIN 2": {
+   "equipe": "1",
+   "clubId": "0628986",
+   "website": null,
+   "clubName": "Volley Club Liévin",
+   "colors": "ROUGE ET BLANC",
+   "mainVenue": "salle-noel-josephe-62800",
+   "backupVenue": "salle-senechal-62800"
+  },
   "COEUR DE FLANDRE 2": {
    "equipe": "9",
    "clubId": "0599142",
@@ -337,15 +346,6 @@
    "colors": "BLEU ET BLANC",
    "mainVenue": "complexe-coubertin-lemaire-62590",
    "backupVenue": "salle-lycee-joliot-curie-62590"
-  },
-  "LIEVIN 2": {
-   "equipe": "1",
-   "clubId": "0628986",
-   "website": null,
-   "clubName": "Volley Club Liévin",
-   "colors": "ROUGE ET BLANC",
-   "mainVenue": "salle-noel-josephe-62800",
-   "backupVenue": "salle-senechal-62800"
   },
   "DUNKERQUE 2": {
    "equipe": "5",
@@ -1967,10 +1967,43 @@
    "time": "21:00",
    "home": "LIEVIN 2",
    "away": "CALAIS SES 1",
-   "played": false,
-   "venueName": "SALLE NOEL JOSEPHE",
-   "referee": "AGNY",
-   "venue": "salle-noel-josephe-62800"
+   "played": true,
+   "sets": [
+    3,
+    2
+   ],
+   "setScores": [
+    [
+     23,
+     25
+    ],
+    [
+     25,
+     17
+    ],
+    [
+     25,
+     13
+    ],
+    [
+     14,
+     25
+    ],
+    [
+     18,
+     16
+    ]
+   ],
+   "points": [
+    105,
+    96
+   ],
+   "forfeit": false,
+   "referee": "DIRUIT REMI",
+   "sheetUrl": "https://www.ffvbbeach.org/ffvbapp/resu/ffvolley_fdme.php?saison=2026/2027&codent=LIFL&codmatch=1MA034",
+   "venue": "salle-noel-josephe-62800",
+   "venueGuessed": false,
+   "venueName": "SALLE NOEL JOSEPHE"
   },
   {
    "code": "1MA035",

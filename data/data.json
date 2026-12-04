@@ -1,6 +1,6 @@
 {
  "version": 1,
- "generatedAt": "2026-12-03T21:45:55.761Z",
+ "generatedAt": "2026-12-04T05:12:17.538Z",
  "config": {
   "season": "2026/2027",
   "codent": "LIFL",
@@ -568,8 +568,8 @@
    "city": "CALAIS",
    "floor": "TARAFLEX",
    "capacity": 1499,
-   "lat": 50.941721,
-   "lon": 1.854596,
+   "lat": 50.941724,
+   "lon": 1.854595,
    "geoPrecision": "street",
    "driveKm": 95.7,
    "driveMin": 62,

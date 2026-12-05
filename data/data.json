@@ -1,6 +1,6 @@
 {
  "version": 1,
- "generatedAt": "2026-12-05T13:30:54.242Z",
+ "generatedAt": "2026-12-05T19:00:49.987Z",
  "config": {
   "season": "2026/2027",
   "codent": "LIFL",
@@ -127,22 +127,22 @@
    "rank": 4,
    "team": "OIGNIES 1",
    "pts": 12,
-   "played": 7,
+   "played": 8,
    "won": 4,
-   "lost": 3,
+   "lost": 4,
    "forfeits": 0,
    "r30": 0,
    "r31": 1,
    "r32": 3,
    "r23": 3,
    "r13": 0,
-   "r03": 0,
+   "r03": 1,
    "setsFor": 18,
-   "setsAgainst": 16,
-   "setsRatio": 1.125,
-   "ptsFor": 688,
-   "ptsAgainst": 706,
-   "ptsRatio": 0.975,
+   "setsAgainst": 19,
+   "setsRatio": 0.947,
+   "ptsFor": 752,
+   "ptsAgainst": 781,
+   "ptsRatio": 0.963,
    "equipe": "10",
    "clubId": "0622439",
    "website": "https://www.facebook.com/etoileoigniesvolleyball/"
@@ -221,6 +221,30 @@
   },
   {
    "rank": 8,
+   "team": "LILLERS 1",
+   "pts": 8,
+   "played": 8,
+   "won": 2,
+   "lost": 6,
+   "forfeits": 0,
+   "r30": 2,
+   "r31": 0,
+   "r32": 0,
+   "r23": 2,
+   "r13": 3,
+   "r03": 1,
+   "setsFor": 13,
+   "setsAgainst": 18,
+   "setsRatio": 0.722,
+   "ptsFor": 675,
+   "ptsAgainst": 699,
+   "ptsRatio": 0.966,
+   "equipe": "2",
+   "clubId": "0622023",
+   "website": "http://lillers-val.clubeo.com/"
+  },
+  {
+   "rank": 9,
    "team": "DUNKERQUE 2",
    "pts": 7,
    "played": 7,
@@ -244,7 +268,7 @@
    "website": "http://www.dglvb.fr"
   },
   {
-   "rank": 9,
+   "rank": 10,
    "team": "ARRAS 1",
    "pts": 6,
    "played": 7,
@@ -266,30 +290,6 @@
    "equipe": "8",
    "clubId": "0628859",
    "website": "http://rcavb.clubeo.com/"
-  },
-  {
-   "rank": 10,
-   "team": "LILLERS 1",
-   "pts": 5,
-   "played": 7,
-   "won": 1,
-   "lost": 6,
-   "forfeits": 0,
-   "r30": 1,
-   "r31": 0,
-   "r32": 0,
-   "r23": 2,
-   "r13": 3,
-   "r03": 1,
-   "setsFor": 10,
-   "setsAgainst": 18,
-   "setsRatio": 0.556,
-   "ptsFor": 600,
-   "ptsAgainst": 635,
-   "ptsRatio": 0.945,
-   "equipe": "2",
-   "clubId": "0622023",
-   "website": "http://lillers-val.clubeo.com/"
   }
  ],
  "teams": {
@@ -356,6 +356,15 @@
    "mainVenue": "salle-noel-josephe-62800",
    "backupVenue": "salle-senechal-62800"
   },
+  "LILLERS 1": {
+   "equipe": "2",
+   "clubId": "0622023",
+   "website": "http://lillers-val.clubeo.com/",
+   "clubName": "FLJEP Lillers",
+   "colors": "BLEU BLANC ORANGE",
+   "mainVenue": "salle-delplace-62190",
+   "backupVenue": "salle-coubertin-62190"
+  },
   "DUNKERQUE 2": {
    "equipe": "5",
    "clubId": "0599848",
@@ -373,15 +382,6 @@
    "colors": "ROUGE ET BLEU",
    "mainVenue": "salle-lycee-jules-ferry-62000",
    "backupVenue": "salle-lycee-guy-mollet-62000"
-  },
-  "LILLERS 1": {
-   "equipe": "2",
-   "clubId": "0622023",
-   "website": "http://lillers-val.clubeo.com/",
-   "clubName": "FLJEP Lillers",
-   "colors": "BLEU BLANC ORANGE",
-   "mainVenue": "salle-delplace-62190",
-   "backupVenue": "salle-coubertin-62190"
   }
  },
  "venues": {
@@ -2107,10 +2107,35 @@
    "time": "18:00",
    "home": "LILLERS 1",
    "away": "OIGNIES 1",
-   "played": false,
-   "venueName": "SALLE DELPLACE",
-   "referee": "AGNY",
-   "venue": "salle-delplace-62190"
+   "played": true,
+   "sets": [
+    3,
+    0
+   ],
+   "setScores": [
+    [
+     25,
+     18
+    ],
+    [
+     25,
+     23
+    ],
+    [
+     25,
+     23
+    ]
+   ],
+   "points": [
+    75,
+    64
+   ],
+   "forfeit": false,
+   "referee": "DIRUIT REMI",
+   "sheetUrl": "https://www.ffvbbeach.org/ffvbapp/resu/ffvolley_fdme.php?saison=2026/2027&codent=LIFL&codmatch=1MA036",
+   "venue": "salle-delplace-62190",
+   "venueGuessed": false,
+   "venueName": "SALLE DELPLACE"
   },
   {
    "code": "1MA037",

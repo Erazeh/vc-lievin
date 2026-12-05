@@ -1,6 +1,6 @@
 {
  "version": 1,
- "generatedAt": "2026-12-05T20:31:00.127Z",
+ "generatedAt": "2026-12-05T21:30:55.902Z",
  "config": {
   "season": "2026/2027",
   "codent": "LIFL",
@@ -197,6 +197,30 @@
   },
   {
    "rank": 7,
+   "team": "DUNKERQUE 2",
+   "pts": 10,
+   "played": 8,
+   "won": 4,
+   "lost": 4,
+   "forfeits": 0,
+   "r30": 1,
+   "r31": 0,
+   "r32": 3,
+   "r23": 1,
+   "r13": 1,
+   "r03": 2,
+   "setsFor": 15,
+   "setsAgainst": 18,
+   "setsRatio": 0.833,
+   "ptsFor": 711,
+   "ptsAgainst": 700,
+   "ptsRatio": 1.016,
+   "equipe": "5",
+   "clubId": "0599848",
+   "website": "http://www.dglvb.fr"
+  },
+  {
+   "rank": 8,
    "team": "LIEVIN 2",
    "pts": 10,
    "played": 7,
@@ -220,7 +244,7 @@
    "website": null
   },
   {
-   "rank": 8,
+   "rank": 9,
    "team": "LILLERS 1",
    "pts": 8,
    "played": 8,
@@ -244,49 +268,25 @@
    "website": "http://lillers-val.clubeo.com/"
   },
   {
-   "rank": 9,
-   "team": "DUNKERQUE 2",
-   "pts": 7,
-   "played": 7,
-   "won": 3,
-   "lost": 4,
-   "forfeits": 0,
-   "r30": 0,
-   "r31": 0,
-   "r32": 3,
-   "r23": 1,
-   "r13": 1,
-   "r03": 2,
-   "setsFor": 12,
-   "setsAgainst": 18,
-   "setsRatio": 0.667,
-   "ptsFor": 634,
-   "ptsAgainst": 644,
-   "ptsRatio": 0.984,
-   "equipe": "5",
-   "clubId": "0599848",
-   "website": "http://www.dglvb.fr"
-  },
-  {
    "rank": 10,
    "team": "ARRAS 1",
    "pts": 6,
-   "played": 7,
+   "played": 8,
    "won": 1,
-   "lost": 6,
+   "lost": 7,
    "forfeits": 0,
    "r30": 0,
    "r31": 1,
    "r32": 0,
    "r23": 3,
    "r13": 0,
-   "r03": 3,
+   "r03": 4,
    "setsFor": 9,
-   "setsAgainst": 19,
-   "setsRatio": 0.474,
-   "ptsFor": 553,
-   "ptsAgainst": 632,
-   "ptsRatio": 0.875,
+   "setsAgainst": 22,
+   "setsRatio": 0.409,
+   "ptsFor": 609,
+   "ptsAgainst": 709,
+   "ptsRatio": 0.859,
    "equipe": "8",
    "clubId": "0628859",
    "website": "http://rcavb.clubeo.com/"
@@ -347,6 +347,15 @@
    "mainVenue": "salle-pierre-de-coubertin-59139",
    "backupVenue": "salle-roland-garros-59139"
   },
+  "DUNKERQUE 2": {
+   "equipe": "5",
+   "clubId": "0599848",
+   "website": "http://www.dglvb.fr",
+   "clubName": "Dunkerque Grand Littoral V.B.",
+   "colors": "BLANC BLEU",
+   "mainVenue": "salle-lycee-jean-bart-59140",
+   "backupVenue": "salle-college-guilleminot-59140"
+  },
   "LIEVIN 2": {
    "equipe": "1",
    "clubId": "0628986",
@@ -364,15 +373,6 @@
    "colors": "BLEU BLANC ORANGE",
    "mainVenue": "salle-delplace-62190",
    "backupVenue": "salle-coubertin-62190"
-  },
-  "DUNKERQUE 2": {
-   "equipe": "5",
-   "clubId": "0599848",
-   "website": "http://www.dglvb.fr",
-   "clubName": "Dunkerque Grand Littoral V.B.",
-   "colors": "BLANC BLEU",
-   "mainVenue": "salle-lycee-jean-bart-59140",
-   "backupVenue": "salle-college-guilleminot-59140"
   },
   "ARRAS 1": {
    "equipe": "8",
@@ -2168,10 +2168,35 @@
    "time": "20:30",
    "home": "DUNKERQUE 2",
    "away": "ARRAS 1",
-   "played": false,
-   "venueName": "SALLE LYCEE JEAN BART",
-   "referee": "CALAIS SES",
-   "venue": "salle-lycee-jean-bart-59140"
+   "played": true,
+   "sets": [
+    3,
+    0
+   ],
+   "setScores": [
+    [
+     27,
+     25
+    ],
+    [
+     25,
+     17
+    ],
+    [
+     25,
+     14
+    ]
+   ],
+   "points": [
+    77,
+    56
+   ],
+   "forfeit": false,
+   "referee": "DEHAUT ROMAIN",
+   "sheetUrl": "https://www.ffvbbeach.org/ffvbapp/resu/ffvolley_fdme.php?saison=2026/2027&codent=LIFL&codmatch=1MA039",
+   "venue": "salle-lycee-jean-bart-59140",
+   "venueGuessed": false,
+   "venueName": "SALLE LYCEE JEAN BART"
   },
   {
    "code": "1MA040",
@@ -2212,7 +2237,7 @@
     98
    ],
    "forfeit": false,
-   "referee": "HARNES VB",
+   "referee": "VLAMYNCK SEBASTIEN",
    "sheetUrl": "https://www.ffvbbeach.org/ffvbapp/resu/ffvolley_fdme.php?saison=2026/2027&codent=LIFL&codmatch=1MA040",
    "venue": "salle-leo-lagrange-62217",
    "venueGuessed": false,

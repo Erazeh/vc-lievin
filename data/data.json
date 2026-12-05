@@ -1,6 +1,6 @@
 {
  "version": 1,
- "generatedAt": "2026-12-05T19:00:49.987Z",
+ "generatedAt": "2026-12-05T20:31:00.127Z",
  "config": {
   "season": "2026/2027",
   "codent": "LIFL",
@@ -54,23 +54,23 @@
   {
    "rank": 1,
    "team": "AGNY 1",
-   "pts": 20,
-   "played": 7,
-   "won": 7,
+   "pts": 22,
+   "played": 8,
+   "won": 8,
    "lost": 0,
    "forfeits": 0,
    "r30": 4,
    "r31": 2,
-   "r32": 1,
+   "r32": 2,
    "r23": 0,
    "r13": 0,
    "r03": 0,
-   "setsFor": 21,
-   "setsAgainst": 4,
-   "setsRatio": 5.25,
-   "ptsFor": 604,
-   "ptsAgainst": 493,
-   "ptsRatio": 1.225,
+   "setsFor": 24,
+   "setsAgainst": 6,
+   "setsRatio": 4,
+   "ptsFor": 714,
+   "ptsAgainst": 591,
+   "ptsRatio": 1.208,
    "equipe": "6",
    "clubId": "0622020",
    "website": null
@@ -150,23 +150,23 @@
   {
    "rank": 5,
    "team": "SAINT POL SUR MER 1",
-   "pts": 10,
-   "played": 7,
+   "pts": 11,
+   "played": 8,
    "won": 4,
-   "lost": 3,
+   "lost": 4,
    "forfeits": 0,
    "r30": 1,
    "r31": 0,
    "r32": 3,
-   "r23": 1,
+   "r23": 2,
    "r13": 1,
    "r03": 1,
-   "setsFor": 15,
-   "setsAgainst": 15,
-   "setsRatio": 1,
-   "ptsFor": 644,
-   "ptsAgainst": 638,
-   "ptsRatio": 1.009,
+   "setsFor": 17,
+   "setsAgainst": 18,
+   "setsRatio": 0.944,
+   "ptsFor": 742,
+   "ptsAgainst": 748,
+   "ptsRatio": 0.992,
    "equipe": "7",
    "clubId": "0595712",
    "website": "http://www2.vcsp-saintpol.com/"
@@ -2180,10 +2180,43 @@
    "time": "19:30",
    "home": "AGNY 1",
    "away": "SAINT POL SUR MER 1",
-   "played": false,
-   "venueName": "SALLE LEO LAGRANGE",
+   "played": true,
+   "sets": [
+    3,
+    2
+   ],
+   "setScores": [
+    [
+     25,
+     20
+    ],
+    [
+     25,
+     17
+    ],
+    [
+     21,
+     25
+    ],
+    [
+     24,
+     26
+    ],
+    [
+     15,
+     10
+    ]
+   ],
+   "points": [
+    110,
+    98
+   ],
+   "forfeit": false,
    "referee": "HARNES VB",
-   "venue": "salle-leo-lagrange-62217"
+   "sheetUrl": "https://www.ffvbbeach.org/ffvbapp/resu/ffvolley_fdme.php?saison=2026/2027&codent=LIFL&codmatch=1MA040",
+   "venue": "salle-leo-lagrange-62217",
+   "venueGuessed": false,
+   "venueName": "SALLE LEO LAGRANGE"
   },
   {
    "code": "1MA041",

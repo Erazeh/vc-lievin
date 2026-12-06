@@ -1,6 +1,6 @@
 {
  "version": 1,
- "generatedAt": "2026-12-06T14:31:04.430Z",
+ "generatedAt": "2026-12-06T16:00:53.755Z",
  "config": {
   "season": "2026/2027",
   "codent": "LIFL",
@@ -77,30 +77,54 @@
   },
   {
    "rank": 2,
+   "team": "COEUR DE FLANDRE 2",
+   "pts": 15,
+   "played": 8,
+   "won": 5,
+   "lost": 3,
+   "forfeits": 0,
+   "r30": 2,
+   "r31": 1,
+   "r32": 2,
+   "r23": 2,
+   "r13": 0,
+   "r03": 1,
+   "setsFor": 19,
+   "setsAgainst": 14,
+   "setsRatio": 1.357,
+   "ptsFor": 718,
+   "ptsAgainst": 683,
+   "ptsRatio": 1.051,
+   "equipe": "9",
+   "clubId": "0599142",
+   "website": null
+  },
+  {
+   "rank": 3,
    "team": "CALAIS SES 1",
    "pts": 13,
-   "played": 7,
+   "played": 8,
    "won": 4,
-   "lost": 3,
+   "lost": 4,
    "forfeits": 0,
    "r30": 2,
    "r31": 0,
    "r32": 2,
    "r23": 3,
-   "r13": 0,
+   "r13": 1,
    "r03": 0,
-   "setsFor": 18,
-   "setsAgainst": 13,
-   "setsRatio": 1.385,
-   "ptsFor": 641,
-   "ptsAgainst": 625,
-   "ptsRatio": 1.026,
+   "setsFor": 19,
+   "setsAgainst": 16,
+   "setsRatio": 1.188,
+   "ptsFor": 731,
+   "ptsAgainst": 718,
+   "ptsRatio": 1.018,
    "equipe": "4",
    "clubId": "0623082",
    "website": "http://www.stella-calais-volley.fr/"
   },
   {
-   "rank": 3,
+   "rank": 4,
    "team": "WATTIGNIES 1",
    "pts": 12,
    "played": 8,
@@ -122,30 +146,6 @@
    "equipe": "3",
    "clubId": "0595763",
    "website": "http://wattigniesvolley.fr/"
-  },
-  {
-   "rank": 4,
-   "team": "COEUR DE FLANDRE 2",
-   "pts": 12,
-   "played": 7,
-   "won": 4,
-   "lost": 3,
-   "forfeits": 0,
-   "r30": 2,
-   "r31": 0,
-   "r32": 2,
-   "r23": 2,
-   "r13": 0,
-   "r03": 1,
-   "setsFor": 16,
-   "setsAgainst": 13,
-   "setsRatio": 1.231,
-   "ptsFor": 625,
-   "ptsAgainst": 593,
-   "ptsRatio": 1.054,
-   "equipe": "9",
-   "clubId": "0599142",
-   "website": null
   },
   {
    "rank": 5,
@@ -302,6 +302,15 @@
    "mainVenue": "salle-leo-lagrange-62217",
    "backupVenue": null
   },
+  "COEUR DE FLANDRE 2": {
+   "equipe": "9",
+   "clubId": "0599142",
+   "website": null,
+   "clubName": "Volley Ball Cœur de Flandre",
+   "colors": "BLEU BLANC",
+   "mainVenue": "salle-natalys-dumez-59270",
+   "backupVenue": "salle-jean-bouin-59190"
+  },
   "CALAIS SES 1": {
    "equipe": "4",
    "clubId": "0623082",
@@ -319,15 +328,6 @@
    "colors": "BLEU ET JAUNE",
    "mainVenue": "salle-pierre-de-coubertin-59139",
    "backupVenue": "salle-roland-garros-59139"
-  },
-  "COEUR DE FLANDRE 2": {
-   "equipe": "9",
-   "clubId": "0599142",
-   "website": null,
-   "clubName": "Volley Ball Cœur de Flandre",
-   "colors": "BLEU BLANC",
-   "mainVenue": "salle-natalys-dumez-59270",
-   "backupVenue": "salle-jean-bouin-59190"
   },
   "OIGNIES 1": {
    "equipe": "10",
@@ -2189,10 +2189,39 @@
    "time": "15:00",
    "home": "CALAIS SES 1",
    "away": "COEUR DE FLANDRE 2",
-   "played": false,
-   "venueName": "SALLE PORTE DE LILLE",
+   "played": true,
+   "sets": [
+    1,
+    3
+   ],
+   "setScores": [
+    [
+     20,
+     25
+    ],
+    [
+     22,
+     25
+    ],
+    [
+     25,
+     18
+    ],
+    [
+     23,
+     25
+    ]
+   ],
+   "points": [
+    90,
+    93
+   ],
+   "forfeit": false,
    "referee": "DANGLEANT LILIA",
-   "venue": "salle-porte-de-lille-62100"
+   "sheetUrl": "https://www.ffvbbeach.org/ffvbapp/resu/ffvolley_fdme.php?saison=2026/2027&codent=LIFL&codmatch=1MA038",
+   "venue": "salle-porte-de-lille-62100",
+   "venueGuessed": false,
+   "venueName": "SALLE PORTE DE LILLE"
   },
   {
    "code": "1MA039",

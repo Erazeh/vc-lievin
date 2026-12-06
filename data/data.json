@@ -1,6 +1,6 @@
 {
  "version": 1,
- "generatedAt": "2026-12-06T14:00:51.932Z",
+ "generatedAt": "2026-12-06T14:31:04.430Z",
  "config": {
   "season": "2026/2027",
   "codent": "LIFL",
@@ -101,6 +101,30 @@
   },
   {
    "rank": 3,
+   "team": "WATTIGNIES 1",
+   "pts": 12,
+   "played": 8,
+   "won": 5,
+   "lost": 3,
+   "forfeits": 0,
+   "r30": 0,
+   "r31": 1,
+   "r32": 4,
+   "r23": 1,
+   "r13": 0,
+   "r03": 2,
+   "setsFor": 17,
+   "setsAgainst": 18,
+   "setsRatio": 0.944,
+   "ptsFor": 727,
+   "ptsAgainst": 741,
+   "ptsRatio": 0.981,
+   "equipe": "3",
+   "clubId": "0595763",
+   "website": "http://wattigniesvolley.fr/"
+  },
+  {
+   "rank": 4,
    "team": "COEUR DE FLANDRE 2",
    "pts": 12,
    "played": 7,
@@ -124,7 +148,7 @@
    "website": null
   },
   {
-   "rank": 4,
+   "rank": 5,
    "team": "OIGNIES 1",
    "pts": 12,
    "played": 8,
@@ -148,7 +172,7 @@
    "website": "https://www.facebook.com/etoileoigniesvolleyball/"
   },
   {
-   "rank": 5,
+   "rank": 6,
    "team": "SAINT POL SUR MER 1",
    "pts": 11,
    "played": 8,
@@ -172,31 +196,31 @@
    "website": "http://www2.vcsp-saintpol.com/"
   },
   {
-   "rank": 6,
-   "team": "WATTIGNIES 1",
-   "pts": 10,
-   "played": 7,
-   "won": 4,
-   "lost": 3,
+   "rank": 7,
+   "team": "LIEVIN 2",
+   "pts": 11,
+   "played": 8,
+   "won": 3,
+   "lost": 5,
    "forfeits": 0,
-   "r30": 0,
-   "r31": 1,
-   "r32": 3,
-   "r23": 1,
+   "r30": 1,
+   "r31": 0,
+   "r32": 2,
+   "r23": 4,
    "r13": 0,
-   "r03": 2,
-   "setsFor": 14,
-   "setsAgainst": 16,
-   "setsRatio": 0.875,
-   "ptsFor": 625,
-   "ptsAgainst": 647,
-   "ptsRatio": 0.966,
-   "equipe": "3",
-   "clubId": "0595763",
-   "website": "http://wattigniesvolley.fr/"
+   "r03": 1,
+   "setsFor": 17,
+   "setsAgainst": 19,
+   "setsRatio": 0.895,
+   "ptsFor": 752,
+   "ptsAgainst": 761,
+   "ptsRatio": 0.988,
+   "equipe": "1",
+   "clubId": "0628986",
+   "website": null
   },
   {
-   "rank": 7,
+   "rank": 8,
    "team": "DUNKERQUE 2",
    "pts": 10,
    "played": 8,
@@ -218,30 +242,6 @@
    "equipe": "5",
    "clubId": "0599848",
    "website": "http://www.dglvb.fr"
-  },
-  {
-   "rank": 8,
-   "team": "LIEVIN 2",
-   "pts": 10,
-   "played": 7,
-   "won": 3,
-   "lost": 4,
-   "forfeits": 0,
-   "r30": 1,
-   "r31": 0,
-   "r32": 2,
-   "r23": 3,
-   "r13": 0,
-   "r03": 1,
-   "setsFor": 15,
-   "setsAgainst": 16,
-   "setsRatio": 0.938,
-   "ptsFor": 658,
-   "ptsAgainst": 659,
-   "ptsRatio": 0.998,
-   "equipe": "1",
-   "clubId": "0628986",
-   "website": null
   },
   {
    "rank": 9,
@@ -311,6 +311,15 @@
    "mainVenue": "salle-porte-de-lille-62100",
    "backupVenue": "college-jean-jaures-62100"
   },
+  "WATTIGNIES 1": {
+   "equipe": "3",
+   "clubId": "0595763",
+   "website": "http://wattigniesvolley.fr/",
+   "clubName": "Volley Ball Club Wattignies",
+   "colors": "BLEU ET JAUNE",
+   "mainVenue": "salle-pierre-de-coubertin-59139",
+   "backupVenue": "salle-roland-garros-59139"
+  },
   "COEUR DE FLANDRE 2": {
    "equipe": "9",
    "clubId": "0599142",
@@ -338,14 +347,14 @@
    "mainVenue": "complexe-de-la-ferme-marchand-59430",
    "backupVenue": "salle-coubertin-59430"
   },
-  "WATTIGNIES 1": {
-   "equipe": "3",
-   "clubId": "0595763",
-   "website": "http://wattigniesvolley.fr/",
-   "clubName": "Volley Ball Club Wattignies",
-   "colors": "BLEU ET JAUNE",
-   "mainVenue": "salle-pierre-de-coubertin-59139",
-   "backupVenue": "salle-roland-garros-59139"
+  "LIEVIN 2": {
+   "equipe": "1",
+   "clubId": "0628986",
+   "website": null,
+   "clubName": "Volley Club Liévin",
+   "colors": "ROUGE ET BLANC",
+   "mainVenue": "salle-noel-josephe-62800",
+   "backupVenue": "salle-senechal-62800"
   },
   "DUNKERQUE 2": {
    "equipe": "5",
@@ -355,15 +364,6 @@
    "colors": "BLANC BLEU",
    "mainVenue": "salle-lycee-jean-bart-59140",
    "backupVenue": "salle-college-guilleminot-59140"
-  },
-  "LIEVIN 2": {
-   "equipe": "1",
-   "clubId": "0628986",
-   "website": null,
-   "clubName": "Volley Club Liévin",
-   "colors": "ROUGE ET BLANC",
-   "mainVenue": "salle-noel-josephe-62800",
-   "backupVenue": "salle-senechal-62800"
   },
   "LILLERS 1": {
    "equipe": "2",
@@ -2144,10 +2144,43 @@
    "time": "13:00",
    "home": "WATTIGNIES 1",
    "away": "LIEVIN 2",
-   "played": false,
-   "venueName": "SALLE PIERRE DE COUBERTIN",
+   "played": true,
+   "sets": [
+    3,
+    2
+   ],
+   "setScores": [
+    [
+     25,
+     9
+    ],
+    [
+     25,
+     23
+    ],
+    [
+     17,
+     25
+    ],
+    [
+     20,
+     25
+    ],
+    [
+     15,
+     12
+    ]
+   ],
+   "points": [
+    102,
+    94
+   ],
+   "forfeit": false,
    "referee": "LARDEY JULIEN",
-   "venue": "salle-pierre-de-coubertin-59139"
+   "sheetUrl": "https://www.ffvbbeach.org/ffvbapp/resu/ffvolley_fdme.php?saison=2026/2027&codent=LIFL&codmatch=1MA037",
+   "venue": "salle-pierre-de-coubertin-59139",
+   "venueGuessed": false,
+   "venueName": "SALLE PIERRE DE COUBERTIN"
   },
   {
    "code": "1MA038",

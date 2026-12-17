@@ -1,6 +1,6 @@
 {
  "version": 1,
- "generatedAt": "2026-12-17T13:30:53.888Z",
+ "generatedAt": "2026-12-17T21:31:04.925Z",
  "config": {
   "season": "2026/2027",
   "codent": "LIFL",
@@ -2565,9 +2565,9 @@
    "home": "WATTIGNIES 1",
    "away": "DUNKERQUE 2",
    "played": false,
-   "venueName": "SALLE PIERRE DE COUBERTIN",
+   "venueName": "SALLE ROLAND GARROS",
    "referee": null,
-   "venue": "salle-pierre-de-coubertin-59139"
+   "venue": "salle-roland-garros-59139"
   },
   {
    "code": "1MA063",

@@ -1,6 +1,6 @@
 {
  "version": 1,
- "generatedAt": "2026-12-19T21:30:56.283Z",
+ "generatedAt": "2026-12-19T22:00:53.729Z",
  "config": {
   "season": "2026/2027",
   "codent": "LIFL",
@@ -78,23 +78,23 @@
   {
    "rank": 2,
    "team": "COEUR DE FLANDRE 2",
-   "pts": 15,
-   "played": 8,
-   "won": 5,
+   "pts": 18,
+   "played": 9,
+   "won": 6,
    "lost": 3,
    "forfeits": 0,
    "r30": 2,
-   "r31": 1,
+   "r31": 2,
    "r32": 2,
    "r23": 2,
    "r13": 0,
    "r03": 1,
-   "setsFor": 19,
-   "setsAgainst": 14,
-   "setsRatio": 1.357,
-   "ptsFor": 718,
-   "ptsAgainst": 683,
-   "ptsRatio": 1.051,
+   "setsFor": 22,
+   "setsAgainst": 15,
+   "setsRatio": 1.467,
+   "ptsFor": 816,
+   "ptsAgainst": 752,
+   "ptsRatio": 1.085,
    "equipe": "9",
    "clubId": "0599142",
    "website": null
@@ -151,22 +151,22 @@
    "rank": 5,
    "team": "OIGNIES 1",
    "pts": 12,
-   "played": 8,
+   "played": 9,
    "won": 4,
-   "lost": 4,
+   "lost": 5,
    "forfeits": 0,
    "r30": 0,
    "r31": 1,
    "r32": 3,
    "r23": 3,
-   "r13": 0,
+   "r13": 1,
    "r03": 1,
-   "setsFor": 18,
-   "setsAgainst": 19,
-   "setsRatio": 0.947,
-   "ptsFor": 752,
-   "ptsAgainst": 781,
-   "ptsRatio": 0.963,
+   "setsFor": 19,
+   "setsAgainst": 22,
+   "setsRatio": 0.864,
+   "ptsFor": 821,
+   "ptsAgainst": 879,
+   "ptsRatio": 0.934,
    "equipe": "10",
    "clubId": "0622439",
    "website": "https://www.facebook.com/etoileoigniesvolleyball/"
@@ -2492,10 +2492,39 @@
    "time": "20:00",
    "home": "COEUR DE FLANDRE 2",
    "away": "OIGNIES 1",
-   "played": false,
-   "venueName": "SALLE NATALYS DUMEZ",
+   "played": true,
+   "sets": [
+    3,
+    1
+   ],
+   "setScores": [
+    [
+     25,
+     19
+    ],
+    [
+     25,
+     15
+    ],
+    [
+     23,
+     25
+    ],
+    [
+     25,
+     10
+    ]
+   ],
+   "points": [
+    98,
+    69
+   ],
+   "forfeit": false,
    "referee": "DANGLEANT LILIA",
-   "venue": "salle-natalys-dumez-59270"
+   "sheetUrl": "https://www.ffvbbeach.org/ffvbapp/resu/ffvolley_fdme.php?saison=2026/2027&codent=LIFL&codmatch=1MA056",
+   "venue": "salle-natalys-dumez-59270",
+   "venueGuessed": false,
+   "venueName": "SALLE NATALYS DUMEZ"
   },
   {
    "code": "1MA057",

@@ -1,6 +1,6 @@
 {
  "version": 1,
- "generatedAt": "2026-12-22T13:30:57.399Z",
+ "generatedAt": "2026-12-22T21:31:13.192Z",
  "config": {
   "season": "2026/2027",
   "codent": "LIFL",
@@ -2458,7 +2458,7 @@
    "away": "SAINT POL SUR MER 1",
    "played": false,
    "venueName": "SALLE PIERRE DE COUBERTIN",
-   "referee": null,
+   "referee": "GRONIER KATIA",
    "venue": "salle-pierre-de-coubertin-59139"
   },
   {

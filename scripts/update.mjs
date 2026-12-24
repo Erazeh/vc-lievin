@@ -7,7 +7,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { inflateSync } from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildIcs, matchEvent, teamName, prettyName } from '../assets/lib.js';
+import { buildIcs, kickoff, matchEvent, teamName, prettyName } from '../assets/lib.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FFVB = 'https://www.ffvbbeach.org/ffvbapp';
@@ -57,7 +57,10 @@ function htmlRows(html) {
 
 const num = t => (t === '' || t == null ? 0 : Number(t));
 const coef = t => (t && !Number.isNaN(Number(t)) ? Number(t) : null);
-const isoDate = d => { const [dd, mm, yy] = d.split('/'); return `${yy.length === 2 ? '20' + yy : yy}-${mm}-${dd}`; };
+const isoDate = d => {
+  const [dd, mm, yy] = d.split('/');
+  return `${yy.length === 2 ? '20' + yy : yy}-${mm.padStart(2, '0')}-${dd.padStart(2, '0')}`;
+};
 
 function parseStandings(rows) {
   return rows.filter(r => r.cells.length >= 19 && /^\d+\.$/.test(r.cells[0]) && r.cells[1]).map(({ raw, cells: c }) => ({
@@ -77,8 +80,9 @@ function parseMatches(rows) {
     const head = c[0] ?? '';
     const j = head.match(/^Journ\S*e\s+(\d+)/i);
     if (j && c.length <= 2) { journee = Number(j[1]); continue; }
-    if (!/^[A-Z0-9]{2,4}\d{3}$/.test(head) || c.length < 6 || !/^\d{2}\/\d{2}\/\d{2,4}$/.test(c[1])) continue;
-    const m = { code: head, journee, date: isoDate(c[1]), time: /^\d{1,2}:\d{2}$/.test(c[2]) ? c[2].padStart(5, '0') : null, home: c[3], away: c[5] };
+    if (!/^[A-Z0-9]{2,4}\d{3}$/.test(head) || c.length < 6 || !/^\d{1,2}\/\d{1,2}\/(?:\d{2}|\d{4})$/.test(c[1])) continue;
+    const time = /^(?:[01]?\d|2[0-3]):[0-5]\d$/.test(c[2]) ? c[2].padStart(5, '0') : null;
+    const m = { code: head, journee, date: isoDate(c[1]), time, home: c[3], away: c[5] };
     if (/^\d+$/.test(c[6] ?? '') && /^\d+$/.test(c[7] ?? '')) {
       const detail = c[8] ?? '';
       m.played = true;
@@ -132,16 +136,18 @@ function readVenue(arr, i) {
   while (i < arr.length && !arr[i]) i++;
   const name = arr[i];
   // Pas de salle renseignée : on tomberait sur le pied de page de la ligue ou sur le club suivant.
-  if (!name || /^Ligue\b/i.test(name) || CLUB_HEADER.test(name)) return null;
+  const boundary = s => /^(?:Ligue\b|Salle (?:principale|de repli)\b|Arbitre\.s\b)/i.test(s) || CLUB_HEADER.test(s);
+  if (!name || boundary(name)) return null;
   const street = [];
   for (let j = i + 1; j < arr.length && j <= i + 4; j++) {
+    if (boundary(arr[j])) break;
     const pc = arr[j].match(/^(\d{5})\s+(.+)$/);
     if (pc) {
       const [, city, note] = pc[2].match(/^(.+?)\s*(?:\((.+)\))?$/);
       const v = { name, street: street.join(', ') || null, postcode: pc[1], city, note: note ?? null };
       for (let k = j + 1; k < Math.min(arr.length, j + 9); k++) {
         const l = arr[k];
-        if (/^Salle (de repli|principale)/.test(l) || CLUB_HEADER.test(l) || l === 'Arbitre.s') break;
+        if (boundary(l)) break;
         let x;
         if ((x = l.match(/^Sol\s*:\s*(.*)$/))) v.floor = clean(x[1] || arr[k + 1]);
         if ((x = l.match(/^Capacit\S*\s*:\s*(.*)$/))) v.capacity = parseInt(x[1] || arr[k + 1], 10) || null;
@@ -191,21 +197,19 @@ const venueKey = v => norm(`${v.name} ${v.postcode || v.city || ''}`).toLowerCas
 async function geocode(v) {
   const queries = [];
   if (v.street) queries.push(`${v.street} ${v.postcode || ''} ${v.city || ''}`);
-  queries.push(`${v.city || v.name}`);
+  if (v.city) queries.push(v.city);
   for (const [n, q] of queries.entries()) {
-    for (const base of ['https://api-adresse.data.gouv.fr/search/', 'https://data.geopf.fr/geocodage/search']) {
-      try {
-        const params = new URLSearchParams({ q, limit: '1' });
-        if (v.postcode) params.set('postcode', v.postcode);
-        if (n > 0) params.set('type', 'municipality');
-        const json = JSON.parse((await fetchBuffer(`${base}?${params}`, {}, 2)).toString('utf8'));
-        const f = json.features?.[0];
-        if (f && (n > 0 || f.properties.score >= 0.4)) {
-          return { lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], geoPrecision: n === 0 ? f.properties.type : 'ville' };
-        }
-        break;
-      } catch { /* on essaie le service suivant */ }
-    }
+    const municipality = !v.street || n > 0;
+    const params = new URLSearchParams({ q, limit: '1', index: 'address' });
+    if (v.postcode) params.set('postcode', v.postcode);
+    if (municipality) params.set('type', 'municipality');
+    try {
+      const json = JSON.parse((await fetchBuffer(`https://data.geopf.fr/geocodage/search?${params}`, {}, 2)).toString('utf8'));
+      const f = json.features?.[0];
+      if (f?.properties.score >= 0.4) {
+        return { lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], geoPrecision: municipality ? 'ville' : f.properties.type };
+      }
+    } catch { /* on essaie la commune si l’adresse n’a pas été trouvée */ }
   }
   return null;
 }
@@ -244,6 +248,14 @@ if (standings.length < 4 || matches.length < standings.length) {
 if (!standings.some(s => s.team === config.team)) {
   throw new Error(`Équipe « ${config.team} » absente de la poule ${poule} : vérifier site.config.json.`);
 }
+const rankedTeams = new Set(standings.map(s => s.team));
+if (new Set(matches.map(m => m.code)).size !== matches.length || matches.some(m => {
+  const day = new Date(m.date);
+  return m.journee == null || !rankedTeams.has(m.home) || !rankedTeams.has(m.away) || m.home === m.away
+    || !Number.isFinite(+day) || day.toISOString().slice(0, 10) !== m.date;
+})) {
+  throw new Error('Calendrier FFVB incohérent : données précédentes conservées.');
+}
 log(`${standings.length} équipes, ${matches.length} matchs dont ${matches.filter(m => m.played).length} joués`);
 
 // Clubs et salles : on repart des données de la veille, puis on rafraîchit avec les fiches du jour.
@@ -252,19 +264,19 @@ const venues = { ...(previous?.venues ?? {}) };
 for (const s of standings) {
   teams[s.team] = { ...(previous?.teams?.[s.team] ?? {}), equipe: s.equipe, clubId: s.clubId, website: s.website };
 }
-const byEquipe = Object.fromEntries(Object.entries(teams).map(([t, v]) => [v.equipe, t]));
+const byClubTeam = new Map(standings.filter(s => s.clubId && s.equipe).map(s => [`${s.clubId}:${s.equipe}`, s.team]));
 
 function addVenue(v) {
   if (!v?.name) return null;
   const key = venueKey(v);
   const old = venues[key];
-  const sameAddress = old && old.street === v.street && old.postcode === v.postcode;
+  const sameAddress = old && old.street === v.street && old.postcode === v.postcode && old.city === v.city;
   venues[key] = { ...(sameAddress ? old : {}), ...Object.fromEntries(Object.entries(v).filter(([, x]) => x != null)) };
   return key;
 }
 
 const now = Date.now();
-const upcoming = matches.filter(m => !m.played).sort((a, b) => a.date.localeCompare(b.date));
+const upcoming = matches.filter(m => !m.played).sort((a, b) => kickoff(a) - kickoff(b));
 const ficheCodes = [];
 const covered = new Set();
 const isOurs = m => m.home === config.team || m.away === config.team;
@@ -281,13 +293,13 @@ for (const code of QUICK ? [] : ficheCodes) {
     const f = await fetchFiche(code);
     if (f.venue) ficheVenues[code] = addVenue(f.venue);
     for (const c of f.clubs) {
-      const team = byEquipe[c.equipe];
+      const team = byClubTeam.get(`${c.clubId}:${c.equipe}`);
       if (!team) continue;
       Object.assign(teams[team], {
         clubName: c.clubName ? prettyName(c.clubName) : teams[team].clubName,
         colors: c.colors ?? teams[team].colors,
         mainVenue: addVenue(c.mainVenue) ?? teams[team].mainVenue,
-        backupVenue: addVenue(c.backupVenue)
+        backupVenue: addVenue(c.backupVenue) ?? teams[team].backupVenue
       });
     }
   } catch (e) {
@@ -298,21 +310,26 @@ for (const code of QUICK ? [] : ficheCodes) {
 log(QUICK ? 'mode rapide : fiches de match non relues' : `${ficheCodes.length} fiches de match lues`);
 
 // Salle de chaque match.
-const prevMatches = Object.fromEntries((previous?.matches ?? []).map(m => [m.code, m]));
+const sameCompetition = previous?.source?.season === season && previous.source.codent === codent && previous.source.poule === poule;
+const prevMatches = new Map((sameCompetition ? previous.matches : []).map(m => [m.code, m]));
 function findVenueByName(name, team) {
   const n = norm(name);
   const own = [teams[team]?.mainVenue, teams[team]?.backupVenue].filter(Boolean);
-  return own.find(k => norm(venues[k]?.name) === n) ?? Object.keys(venues).find(k => norm(venues[k].name) === n) ?? null;
+  const candidates = Object.keys(venues).filter(k => norm(venues[k].name) === n);
+  return own.find(k => candidates.includes(k)) ?? (candidates.length === 1 ? candidates[0] : null);
 }
 const missing = [];
 for (const m of matches) {
+  const old = prevMatches.get(m.code);
+  const prev = old?.home === m.home && old.away === m.away ? old : null;
+  const previousVenue = venues[prev?.venue] ? prev.venue : null;
   if (m.played) {
-    const prev = prevMatches[m.code];
-    m.venue = prev?.venue ?? teams[m.home]?.mainVenue ?? null;
-    m.venueGuessed = prev ? Boolean(prev.venueGuessed) : true;
+    m.venue = previousVenue ?? (prev?.venueName ? findVenueByName(prev.venueName, m.home) : teams[m.home]?.mainVenue ?? null);
+    m.venueGuessed = Boolean(m.venue && (previousVenue ? prev.venueGuessed : !prev?.venueName));
     if (prev?.venueName) m.venueName = prev.venueName;
   } else {
-    m.venue = ficheVenues[m.code] ?? (m.venueName ? findVenueByName(m.venueName, m.home) : null);
+    const unchanged = norm(m.venueName) === norm(prev?.venueName) && (m.venueName || m.date === prev?.date);
+    m.venue = ficheVenues[m.code] ?? (unchanged ? previousVenue : null) ?? (m.venueName ? findVenueByName(m.venueName, m.home) : null);
     if (!m.venue && m.venueName) missing.push(m);
   }
 }

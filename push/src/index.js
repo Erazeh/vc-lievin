@@ -7,7 +7,7 @@
 
 import { sendPush, b64u } from './webpush.js';
 import { computeEvents, TOPICS } from './events.js';
-import { updateDue, dispatch } from './updates.js';
+import { updateDue, dispatch, dispatchSucceeded } from './updates.js';
 
 // Sujets qu'un abonné peut choisir ; « admin » = alertes techniques pour l'administrateur du site.
 const ALL_TOPICS = [...TOPICS, 'admin'];
@@ -38,8 +38,9 @@ async function hash(text) {
 function validSubscription(s) {
   try {
     const u = new URL(s.endpoint);
-    return u.protocol === 'https:' && PUSH_HOSTS.test(u.hostname) && typeof s.keys?.p256dh === 'string' && typeof s.keys?.auth === 'string'
-      && s.keys.p256dh.length < 200 && s.keys.auth.length < 60;
+    return u.protocol === 'https:' && !u.port && !u.username && !u.password && PUSH_HOSTS.test(u.hostname)
+      && typeof s.keys?.p256dh === 'string' && typeof s.keys?.auth === 'string'
+      && /^[A-Za-z0-9_-]{87}=?$/.test(s.keys?.p256dh) && /^[A-Za-z0-9_-]{22}={0,2}$/.test(s.keys?.auth);
   } catch { return false; }
 }
 
@@ -48,9 +49,11 @@ async function listSubs(env) {
   let cursor;
   do {
     const page = await env.KV.list({ prefix: 'sub:', cursor });
-    for (const k of page.keys) {
-      const v = await env.KV.get(k.name, 'json');
-      if (v) subs.push({ key: k.name, ...v });
+    for (let i = 0; i < page.keys.length; i += 100) {
+      const keys = page.keys.slice(i, i + 100).map(k => k.name);
+      for (const [key, sub] of await env.KV.get(keys, 'json')) {
+        if (sub) subs.push({ ...sub, key });
+      }
     }
     cursor = page.list_complete ? null : page.cursor;
   } while (cursor);
@@ -61,19 +64,30 @@ async function listSubs(env) {
 async function flush(env, ctx, jobs) {
   const now = jobs.slice(0, BATCH), later = jobs.slice(BATCH);
   const dead = new Set();
+  let sent = 0;
+  let failed = 0;
   await Promise.all(now.map(async j => {
     try {
       const status = await sendPush(j.sub, j.payload, env, { urgency: j.payload.urgency || 'normal' });
       if (status === 404 || status === 410) dead.add(j.sub.key);
-      else if (status >= 400) console.warn('push refusé', status, new URL(j.sub.endpoint).hostname);
-    } catch (e) { console.warn('push en échec', e.message); }
+      if (status >= 200 && status < 300) sent++;
+      else {
+        failed++;
+        if (!dead.has(j.sub.key)) console.warn('push refusé', status, new URL(j.sub.endpoint).hostname);
+      }
+    } catch (e) { failed++; console.warn('push en échec', e.message); }
   }));
   for (const k of dead) await env.KV.delete(k);
-  if (later.length) {
-    await env.KV.put('outbox', JSON.stringify(later));
-    ctx.waitUntil(env.SELF.fetch('https://self/flush', { method: 'POST', headers: { 'x-flush': await hash(env.VAPID_PRIVATE_KEY) } }));
+  const pending = later.filter(j => !dead.has(j.sub.key));
+  if (pending.length) {
+    // Chaque appel transporte ses propres envois. Deux passages peuvent s'exécuter en parallèle.
+    const headers = { 'x-flush': await hash(env.VAPID_PRIVATE_KEY), 'Content-Type': 'application/json' };
+    ctx.waitUntil(env.SELF.fetch('https://self/flush', { method: 'POST', headers, body: JSON.stringify(pending) }).then(async res => {
+      await res.body?.cancel();
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    }).catch(e => console.error('lot de notifications en échec', e.message)));
   }
-  return { sent: now.length - dead.size, removed: dead.size, pending: later.length };
+  return { sent, failed, removed: dead.size, pending: pending.length };
 }
 
 async function notifyTopic(env, ctx, notifications) {
@@ -88,41 +102,61 @@ async function notifyTopic(env, ctx, notifications) {
 /** Alerte technique à l'administrateur, au plus une fois par période. */
 async function alertAdmin(env, ctx, key, title, body, hours) {
   if (await env.KV.get(`alert:${key}`)) return;
-  await env.KV.put(`alert:${key}`, '1', { expirationTtl: Math.max(60, hours * 3600) });
   console.warn('alerte', key, body);
   await notifyTopic(env, ctx, [{ topic: 'admin', title, body, url: '#app', tag: `admin-${key}` }]);
+  await env.KV.put(`alert:${key}`, '1', { expirationTtl: Math.max(60, hours * 3600) });
+}
+
+async function triggerUpdate(env, mode, last, now, manual = false) {
+  const status = await dispatch(env, mode);
+  const fullAt = mode === 'full' && dispatchSucceeded(status) ? now
+    : last?.fullAt ?? (last?.mode === 'full' && dispatchSucceeded(last.status) ? last.at : undefined);
+  await env.KV.put('dispatch', JSON.stringify({ at: now, mode, status, fullAt, manual }));
+  return { mode, status };
+}
+
+async function scheduleUpdate(env, ctx, data, now) {
+  if (!env.GITHUB_TOKEN) return;
+  const last = await env.KV.get('dispatch', 'json');
+  const mode = updateDue(data, now, last);
+  if (!mode) return;
+  const result = await triggerUpdate(env, mode, last, now);
+  if ([401, 403, 404].includes(result.status)) {
+    await alertAdmin(env, ctx, 'token', 'Jeton GitHub refusé', `La mise à jour rapide est en pause (code ${result.status}) : vérifiez le jeton et ses permissions.`, 24);
+  }
+  return result;
 }
 
 async function run(env, ctx, { schedule = true } = {}) {
   const now = Date.now();
-  // Adresse unique : on contourne les caches pour lire les données fraîchement publiées.
-  const res = await fetch(new URL(`data/data.json?t=${now}`, env.SITE_URL));
-  if (!res.ok) throw new Error(`data.json : HTTP ${res.status}`);
-  const data = await res.json();
   const prev = await env.KV.get('state', 'json');
+  let data;
+  try {
+    // Adresse unique : on contourne les caches pour lire les données fraîchement publiées.
+    const res = await fetch(new URL(`data/data.json?t=${now}`, env.SITE_URL));
+    if (!res.ok) throw new Error(`data.json : HTTP ${res.status}`);
+    data = await res.json();
+    if (!Number.isFinite(Date.parse(data?.generatedAt)) || !Array.isArray(data.matches)) throw new Error('Données FFVB invalides');
+  } catch (e) {
+    if (schedule) await scheduleUpdate(env, ctx, { generatedAt: prev?.generatedAt, config: {}, matches: [] }, now);
+    throw e;
+  }
+  // GitHub Pages peut momentanément servir une publication antérieure.
+  if (Date.parse(data.generatedAt) < Date.parse(prev?.generatedAt)) {
+    return { fresh: false, dispatch: schedule ? await scheduleUpdate(env, ctx, { ...data, generatedAt: prev.generatedAt }, now) : undefined };
+  }
   const { notifications, state } = computeEvents(data, prev, now);
   state.generatedAt = data.generatedAt;
   const next = JSON.stringify(state);
-  if (next !== JSON.stringify(prev)) await env.KV.put('state', next);
   const out = { fresh: data.generatedAt !== prev?.generatedAt, ...(await notifyTopic(env, ctx, notifications)) };
+  if (next !== JSON.stringify(prev)) await env.KV.put('state', next);
 
   const age = (now - Date.parse(data.generatedAt)) / 36e5;
   if (age > 30) {
     await alertAdmin(env, ctx, 'stale', 'Données du site en retard', `Dernière mise à jour FFVB il y a ${Math.round(age)} h. Vérifiez l'onglet Actions du dépôt GitHub.`, 12);
   }
 
-  if (schedule && env.GITHUB_TOKEN) {
-    const last = await env.KV.get('dispatch', 'json');
-    const mode = updateDue(data, now, last);
-    if (mode) {
-      const status = await dispatch(env, mode);
-      await env.KV.put('dispatch', JSON.stringify({ at: now, mode, status }));
-      out.dispatch = { mode, status };
-      if (status === 401 || status === 403 || status === 404) {
-        await alertAdmin(env, ctx, 'token', 'Jeton GitHub refusé', `La mise à jour rapide est en pause (code ${status}) : le jeton a sans doute expiré. Créez-en un nouveau.`, 24);
-      }
-    }
-  }
+  if (schedule) out.dispatch = await scheduleUpdate(env, ctx, data, now);
   return out;
 }
 
@@ -150,34 +184,35 @@ export default {
       if (url.pathname === '/update') {
         // Forcer une mise à jour du site (maintenance) : même chemin que le déclenchement automatique.
         if (!env.GITHUB_TOKEN) return json({ error: 'Jeton GitHub absent' }, 409, allowed);
-        const mode = (await req.json().catch(() => ({}))).mode === 'quick' ? 'quick' : 'full';
-        const status = await dispatch(env, mode);
-        await env.KV.put('dispatch', JSON.stringify({ at: Date.now(), mode, status, manual: true }));
-        return json({ ok: status === 204, status, mode }, status === 204 ? 200 : 502, allowed);
+        const mode = (await req.json().catch(() => null))?.mode === 'quick' ? 'quick' : 'full';
+        const result = await triggerUpdate(env, mode, await env.KV.get('dispatch', 'json'), Date.now(), true);
+        const ok = dispatchSucceeded(result.status);
+        return json({ ok, ...result }, ok ? 200 : 502, allowed);
       }
       if (url.pathname === '/refresh') {
         ctx.waitUntil(refresh(env, ctx).catch(e => console.error('rafraîchissement en échec', e.message)));
       } else {
         const body = await req.json().catch(() => ({}));
-        ctx.waitUntil(alertAdmin(env, ctx, 'workflow', 'Mise à jour du site en échec', String(body.message || 'Le workflow GitHub a échoué.').slice(0, 200), 6));
+        ctx.waitUntil(alertAdmin(env, ctx, 'workflow', 'Mise à jour du site en échec', String(body?.message || 'Le workflow GitHub a échoué.').slice(0, 200), 6));
       }
       return json({ ok: true }, 202, allowed);
     }
 
     if (url.pathname === '/flush') {
-      if (req.headers.get('x-flush') !== await hash(env.VAPID_PRIVATE_KEY)) return json({ error: 'Refusé' }, 403, allowed);
-      const jobs = (await env.KV.get('outbox', 'json')) || [];
-      await env.KV.delete('outbox');
+      if (!env.VAPID_PRIVATE_KEY || req.headers.get('x-flush') !== await hash(env.VAPID_PRIVATE_KEY)) return json({ error: 'Refusé' }, 403, allowed);
+      const jobs = await req.json().catch(() => null);
+      if (!Array.isArray(jobs)) return json({ error: 'Lot invalide' }, 400, allowed);
       return json(await flush(env, ctx, jobs), 200, allowed);
     }
 
     let body;
     try { body = await req.json(); } catch { return json({ error: 'Corps JSON attendu' }, 400, allowed); }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ error: 'Objet JSON attendu' }, 400, allowed);
 
     if (url.pathname === '/subscribe') {
       const s = body.subscription;
       if (!s || !validSubscription(s)) return json({ error: 'Abonnement invalide' }, 400, allowed);
-      const topics = (Array.isArray(body.topics) ? body.topics : TOPICS).filter(t => ALL_TOPICS.includes(t));
+      const topics = [...new Set((Array.isArray(body.topics) ? body.topics : TOPICS).filter(t => ALL_TOPICS.includes(t)))];
       await env.KV.put(`sub:${await hash(s.endpoint)}`, JSON.stringify({ endpoint: s.endpoint, keys: { p256dh: s.keys.p256dh, auth: s.keys.auth }, topics, since: new Date().toISOString() }));
       return json({ ok: true, topics }, 200, allowed);
     }
@@ -203,9 +238,14 @@ export default {
       const limit = `test:${key}`;
       if (await env.KV.get(limit)) return json({ error: 'Un test vient d\'être envoyé, réessayez dans une minute.' }, 429, allowed);
       await env.KV.put(limit, '1', { expirationTtl: 60 });
-      const status = await sendPush(sub, {
-        title: 'Notifications activées', body: 'Vous serez prévenu ici des matchs, des résultats et des changements d\'horaire.', url: '#app', tag: 'test'
-      }, env, { ttl: 600, urgency: 'high' });
+      let status;
+      try {
+        status = await sendPush(sub, {
+          title: 'Notifications activées', body: 'Vous serez prévenu ici des matchs, des résultats et des changements d\'horaire.', url: '#app', tag: 'test'
+        }, env, { ttl: 600, urgency: 'high' });
+      } catch {
+        return json({ error: 'Le service push n’a pas répondu.' }, 502, allowed);
+      }
       if (status === 404 || status === 410) await env.KV.delete(key);
       return json({ ok: status < 300, status }, status < 300 ? 200 : 502, allowed);
     }

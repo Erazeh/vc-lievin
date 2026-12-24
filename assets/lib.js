@@ -54,11 +54,12 @@ export function shortName(team, config) {
 // ---------- Dates (toujours en heure de Paris) ----------
 
 const TZ = 'Europe/Paris';
+const parisDateTime = new Intl.DateTimeFormat('en-US', {
+  timeZone: TZ, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit'
+});
 
 function parisOffsetMinutes(utcMs) {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
-    timeZone: TZ, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit'
-  }).formatToParts(new Date(utcMs)).map(x => [x.type, x.value]));
+  const p = Object.fromEntries(parisDateTime.formatToParts(new Date(utcMs)).map(x => [x.type, x.value]));
   const asUtc = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
   return Math.round((asUtc - utcMs) / 60000);
 }
@@ -68,7 +69,19 @@ export function kickoff(m) {
   const [y, mo, d] = m.date.split('-').map(Number);
   const [h, mi] = (m.time || '12:00').split(':').map(Number);
   const guess = Date.UTC(y, mo - 1, d, h, mi);
-  return new Date(guess - parisOffsetMinutes(guess) * 60000);
+  const offset = parisOffsetMinutes(guess);
+  const earlierOffset = parisOffsetMinutes(guess - 3 * 3600e3);
+  const earlier = guess - earlierOffset * 60000;
+  if (offset === earlierOffset || parisOffsetMinutes(earlier) === earlierOffset) return new Date(earlier);
+  const later = guess - offset * 60000;
+  return new Date(parisOffsetMinutes(later) === offset ? later : earlier);
+}
+
+/** Après trois heures de jeu, ou à la fin de la date si l'horaire est inconnu. */
+export function resultExpectedAt(m) {
+  if (m.time) return +kickoff(m) + 3 * 3600e3;
+  const tomorrow = new Date(Date.parse(m.date) + 86400e3).toISOString().slice(0, 10);
+  return +kickoff({ date: tomorrow, time: '00:00' });
 }
 
 // ---------- Règles FFVB ----------

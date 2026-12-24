@@ -1,5 +1,5 @@
 // Ce qui mérite une notification, d'après data/data.json et l'état mémorisé au passage précédent.
-import { kickoff, teamName, prettyName, prettyCity, matchPoints } from '../../assets/lib.js';
+import { kickoff, resultExpectedAt, teamName, prettyName, prettyCity, matchPoints } from '../../assets/lib.js';
 
 export const TOPICS = ['reminders', 'results', 'changes', 'referee'];
 
@@ -24,6 +24,8 @@ export function snapshot(data) {
 }
 
 export function computeEvents(data, prev, now = Date.now()) {
+  const season = data.source?.season;
+  if (prev?.season && prev.season !== season) prev = null;
   const c = data.config;
   const T = c.team;
   const N = t => teamName(t, c);
@@ -64,7 +66,7 @@ export function computeEvents(data, prev, now = Date.now()) {
     const sets = m.setScores.map(s => (home ? s : [s[1], s[0]]).join('-')).join(' · ');
     emit(`res:${m.code}`, 'results', {
       title: `${verdict} ${sf}-${sa} ${home ? 'contre' : 'à'} ${N(opp)}`,
-      body: `${sets}${pts ? ` · +${pts} pt${pts > 1 ? 's' : ''}` : ''}${row ? ` · ${N(T)} ${ord(row.rank)} (${row.pts} pts)` : ''}`,
+      body: [sets, pts ? `+${pts} pt${pts > 1 ? 's' : ''}` : '', row ? `${N(T)} ${ord(row.rank)} (${row.pts} pts)` : ''].filter(Boolean).join(' · '),
       url: '#accueil', tag: `res-${m.code}`, badge: 1
     });
   }
@@ -72,15 +74,15 @@ export function computeEvents(data, prev, now = Date.now()) {
   // Changement de date, d'heure ou de salle sur un match à venir.
   for (const m of ours) {
     const was = prev?.matches?.[m.code];
-    if (!was || was.p || m.played || m.ko < now) continue;
+    if (!was || was.p || m.played || (m.time ? m.ko : resultExpectedAt(m)) < now) continue;
     const moved = was.d !== m.date || was.t !== m.time;
     const newVenue = (was.v ?? null) !== (m.venueName ?? null) && m.venueName;
     if (!moved && !newVenue) continue;
     const before = kickoff({ date: was.d, time: was.t }).getTime();
     const parts = [];
-    if (moved) parts.push(`Désormais ${longDate(m.ko)} à ${hour(m.time)} (au lieu de ${longDate(before)}${was.t ? ' à ' + hour(was.t) : ''})`);
+    if (moved) parts.push(`Désormais ${longDate(m.ko)}${m.time ? ' à ' + hour(m.time) : ', horaire à confirmer'} (au lieu de ${longDate(before)}${was.t ? ' à ' + hour(was.t) : ''})`);
     if (newVenue) parts.push(`Nouvelle salle : ${where(m)}`);
-    emit(`chg:${m.code}:${m.date}:${m.time}:${m.venueName}`, 'changes', {
+    emit(`chg:${m.code}:${data.generatedAt ?? now}:${m.date}:${m.time}:${m.venueName}`, 'changes', {
       title: `Changement : ${N(m.home)} – ${N(m.away)}`, body: parts.join('. '), url: '#calendrier', tag: `chg-${m.code}`
     });
   }
@@ -120,5 +122,5 @@ export function computeEvents(data, prev, now = Date.now()) {
   // On oublie ce qui date de plus de 90 jours.
   for (const [k, t] of Object.entries(sent)) if (now - t > 90 * 24 * HOUR) delete sent[k];
 
-  return { notifications: out, state: { v: 1, matches: snapshot(data), sent } };
+  return { notifications: out, state: { v: 1, season, matches: snapshot(data), sent } };
 }

@@ -42,6 +42,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
 
       - name: Récupérer les données FFVB
+        id: ffvb
         # Si la FFVB est injoignable, on publie quand même le site avec les données de la veille.
         continue-on-error: ${{ github.event_name == 'push' }}
         run: node scripts/update.mjs ${{ inputs.mode == 'quick' && '--quick' || '' }}
@@ -80,6 +81,7 @@ jobs:
         uses: actions/deploy-pages@v5
 
       - name: Prévenir le service de notifications
+        if: steps.ffvb.outcome == 'success'
         env:
           KEY: ${{ secrets.PUSH_REFRESH_KEY }}
         run: |
@@ -87,7 +89,7 @@ jobs:
           curl -fsS -m 20 -X POST "$(jq -r .pushApi site.config.json)/refresh" -H "x-key: $KEY" || true
 
       - name: Signaler l'échec à l'administrateur
-        if: failure()
+        if: failure() || steps.ffvb.outcome == 'failure'
         env:
           KEY: ${{ secrets.PUSH_REFRESH_KEY }}
         run: |

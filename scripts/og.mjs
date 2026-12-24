@@ -7,20 +7,20 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Resvg } from '@resvg/resvg-js';
-import { kickoff, teamName } from '../assets/lib.js';
+import { kickoff, resultExpectedAt, teamName } from '../assets/lib.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const data = JSON.parse(await readFile(path.join(ROOT, 'data', 'data.json'), 'utf8'));
 const c = data.config;
 const T = c.team;
 const N = t => teamName(t, c);
-const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const up = s => s.toLocaleUpperCase('fr-FR');
 const fmt = (d, o) => new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', ...o }).format(d);
 
 const now = Date.now();
 const next = data.matches
-  .filter(m => (m.home === T || m.away === T) && !m.played && kickoff(m).getTime() > now - 3 * 3600e3)
+  .filter(m => (m.home === T || m.away === T) && !m.played && resultExpectedAt(m) > now)
   .sort((a, b) => kickoff(a) - kickoff(b))[0];
 const row = data.standings.find(s => s.team === T);
 
@@ -67,14 +67,15 @@ await writeFile(path.join(ROOT, 'assets', 'og.png'), png);
 
 const version = createHash('sha1').update(png).digest('hex').slice(0, 10);
 const site = c.siteUrl || '';
+const image = `assets/og.png?v=${version}`;
 const block = `<!-- og:start (généré par scripts/og.mjs) -->
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="${esc(c.clubShort || 'VC Liévin')}">
 <meta property="og:locale" content="fr_FR">
-<meta property="og:url" content="${site}">
+<meta property="og:url" content="${esc(site)}">
 <meta property="og:title" content="${esc(`${c.clubShort || 'VC Liévin'} · ${N(T)}`)}">
 <meta property="og:description" content="${esc(next ? `${lines.info.charAt(0) + lines.info.slice(1).toLowerCase()} : ${N(next.home)} – ${N(next.away)}. Résultats, classement et rappels de match.` : 'Résultats, classement et rappels de match.')}">
-<meta property="og:image" content="${site}assets/og.png?v=${version}">
+<meta property="og:image" content="${esc(site ? new URL(image, site).href : image)}">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="${esc(next ? `Prochain match : ${N(next.home)} contre ${N(next.away)}` : N(T))}">
@@ -82,7 +83,8 @@ const block = `<!-- og:start (généré par scripts/og.mjs) -->
 <!-- og:end -->`;
 const htmlPath = path.join(ROOT, 'index.html');
 const html = await readFile(htmlPath, 'utf8');
-const updated = html.replace(/<!-- og:start[\s\S]*?<!-- og:end -->/, block);
-if (updated === html && !html.includes('og:start')) throw new Error('Repères og:start / og:end absents d\'index.html');
+const markers = /<!-- og:start[\s\S]*?<!-- og:end -->/;
+if (!markers.test(html)) throw new Error('Repères og:start / og:end absents d\'index.html');
+const updated = html.replace(markers, () => block);
 if (updated !== html) await writeFile(htmlPath, updated);
 console.log('• assets/og.png', next ? `(${N(next.home)} – ${N(next.away)})` : '(fin de saison)', `v=${version}`);

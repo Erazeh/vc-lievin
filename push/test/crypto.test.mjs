@@ -86,6 +86,7 @@ console.log('✓ rappel d\'arbitrage :', refs[0].title, '—', refs[0].body);
   const T = data.config.team;
   const m = data.matches.find(x => x.code === '1MA012'); // Liévin – Arras, samedi 24/10 à 21h
   const unplayed = structuredClone(data);
+  unplayed.generatedAt = '2026-10-24T04:30:00Z';
   Object.assign(unplayed.matches.find(x => x.code === '1MA012'), { played: false });
   unplayed.matches.forEach(x => { if (x.code !== '1MA012') x.played = true; });
   const recent = at('2026-10-24T20:00:00Z');
@@ -94,6 +95,32 @@ console.log('✓ rappel d\'arbitrage :', refs[0].title, '—', refs[0].body);
   assert.equal(updateDue(unplayed, at('2026-10-24T20:35:00Z'), { at: recent - 3600e3 }), 'quick', '22h35 : on guette le résultat');
   assert.equal(updateDue(unplayed, at('2026-10-24T20:50:00Z'), { at: at('2026-10-24T20:35:00Z') }), null, 'pas deux fois en 25 min');
   assert.equal(updateDue(unplayed, at('2026-10-25T05:15:00Z'), { at: at('2026-10-25T04:00:00Z') }), null, 'fenêtre de 10 h passée, avant 6h30');
-  assert.equal(updateDue(data, at('2026-10-25T15:00:00Z'), { at: at('2026-10-25T04:30:00Z') }), 'quick', 'filet : plus de 8 h sans mise à jour');
+  assert.equal(updateDue(unplayed, at('2026-10-24T05:00:00Z'), { at: at('2026-10-24T04:20:00Z') }), 'full', 'rattrape le créneau du matin');
+  assert.equal(updateDue(unplayed, at('2026-10-24T05:00:00Z'), { at: at('2026-10-24T04:30:00Z'), mode: 'full', status: 204 }), null);
+  assert.equal(updateDue(unplayed, at('2026-10-25T15:00:00Z'), { at: at('2026-10-25T04:30:00Z') }), 'quick', 'filet : plus de 8 h sans mise à jour');
+  assert.equal(updateDue({ ...unplayed, generatedAt: '2026-10-25T14:00:00Z' }, at('2026-10-25T15:00:00Z'), null), null, 'publication récente');
+  unplayed.matches.find(x => x.code === m.code).time = null;
+  assert.equal(updateDue(unplayed, at('2026-10-24T20:35:00Z'), { at: recent - 3600e3 }), null, 'pas de coup d’envoi fictif');
   console.log('✓ planification : matin, soir de match, anti-doublon, filet de sécurité');
+}
+
+// 5. Un horaire peut disparaître, puis être à nouveau modifié après un premier changement.
+{
+  const revised = structuredClone(data);
+  const m = revised.matches.find(x => x.code === '1MA012');
+  const time = m.time;
+  const now = at('2026-10-24T14:00:00Z');
+  const initial = computeEvents(revised, null, now).state;
+  m.time = null;
+  revised.generatedAt = '2026-10-24T14:01:00Z';
+  const removed = computeEvents(revised, initial, now + 60e3);
+  assert.match(removed.notifications.find(n => n.topic === 'changes').body, /horaire à confirmer/);
+  m.time = time;
+  revised.generatedAt = '2026-10-24T14:02:00Z';
+  const restored = computeEvents(revised, removed.state, now + 120e3);
+  m.time = null;
+  revised.generatedAt = '2026-10-24T14:03:00Z';
+  const removedAgain = computeEvents(revised, restored.state, now + 180e3);
+  assert.equal(removedAgain.notifications.filter(n => n.topic === 'changes').length, 1);
+  console.log('✓ horaire retiré, rétabli puis retiré à nouveau');
 }

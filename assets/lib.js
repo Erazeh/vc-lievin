@@ -54,11 +54,12 @@ export function shortName(team, config) {
 // ---------- Dates (toujours en heure de Paris) ----------
 
 const TZ = 'Europe/Paris';
+const parisDateTime = new Intl.DateTimeFormat('en-US', {
+  timeZone: TZ, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit'
+});
 
 function parisOffsetMinutes(utcMs) {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
-    timeZone: TZ, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit'
-  }).formatToParts(new Date(utcMs)).map(x => [x.type, x.value]));
+  const p = Object.fromEntries(parisDateTime.formatToParts(new Date(utcMs)).map(x => [x.type, x.value]));
   const asUtc = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second);
   return Math.round((asUtc - utcMs) / 60000);
 }
@@ -68,7 +69,60 @@ export function kickoff(m) {
   const [y, mo, d] = m.date.split('-').map(Number);
   const [h, mi] = (m.time || '12:00').split(':').map(Number);
   const guess = Date.UTC(y, mo - 1, d, h, mi);
-  return new Date(guess - parisOffsetMinutes(guess) * 60000);
+  const offset = parisOffsetMinutes(guess);
+  const earlierOffset = parisOffsetMinutes(guess - 3 * 3600e3);
+  const earlier = guess - earlierOffset * 60000;
+  if (offset === earlierOffset || parisOffsetMinutes(earlier) === earlierOffset) return new Date(earlier);
+  const later = guess - offset * 60000;
+  return new Date(parisOffsetMinutes(later) === offset ? later : earlier);
+}
+
+/** Après trois heures de jeu, ou à la fin de la date si l'horaire est inconnu. */
+export function resultExpectedAt(m) {
+  if (m.time) return +kickoff(m) + 3 * 3600e3;
+  const tomorrow = new Date(Date.parse(m.date) + 86400e3).toISOString().slice(0, 10);
+  return +kickoff({ date: tomorrow, time: '00:00' });
+}
+
+const parisDayFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' });
+export const parisDay = time => parisDayFormat.format(time);
+
+export function matchPhase(m, now = Date.now()) {
+  if (m.played) return 'result';
+  if (m.postponed) return 'postponed';
+  if (now >= resultExpectedAt(m) || (m.time && now >= +kickoff(m))) return 'pending';
+  return m.date === parisDay(now) ? 'today' : 'upcoming';
+}
+
+export const MATCH_STATUS = {
+  result: 'Résultat officiel',
+  postponed: 'Match reporté',
+  pending: 'Résultat attendu',
+  today: 'Jour de match',
+  upcoming: 'Match à venir'
+};
+
+/** Match mis en avant, des préparatifs jusqu'au lendemain du résultat. */
+export function featuredMatch(sortedMatches, now = Date.now()) {
+  const active = sortedMatches.filter(m => !m.played && !m.postponed);
+  const today = parisDay(now);
+  const yesterday = new Date(Date.parse(today) - 86400e3).toISOString().slice(0, 10);
+  const last = sortedMatches.filter(m => m.played).at(-1);
+  const todayMatch = active.find(m => m.date === today);
+  if (todayMatch) return todayMatch;
+  const recent = sortedMatches.filter(m => m.date >= yesterday && m.date <= today && (m.played || m.postponed || m.date < today)).at(-1);
+  const publishedRecently = last?.resultPublishedAt && parisDay(new Date(last.resultPublishedAt)) >= yesterday;
+  return recent ?? (publishedRecently ? last : null) ?? active.find(m => m.date >= today) ?? last ?? sortedMatches.at(-1);
+}
+
+export function seasonSlug(season) {
+  if (!/^\d{4}[/-]\d{4}$/.test(season)) throw new Error(`Saison invalide : ${season}`);
+  return season.replace('/', '-');
+}
+
+export function matchPath(season, code) {
+  if (!/^[A-Z0-9]+$/.test(code)) throw new Error(`Code match invalide : ${code}`);
+  return `match/${seasonSlug(season)}/${code}/`;
 }
 
 // ---------- Règles FFVB ----------
@@ -158,6 +212,7 @@ export function buildIcs({ name, events, now = new Date() }) {
       L.push(`DTSTART;VALUE=DATE:${y}${pad(mo)}${pad(d)}`, `DTEND;VALUE=DATE:${next.getUTCFullYear()}${pad(next.getUTCMonth() + 1)}${pad(next.getUTCDate())}`);
     }
     L.push(`SUMMARY:${icsEscape(e.summary)}`);
+    if (e.cancelled) L.push('STATUS:CANCELLED');
     if (e.location) L.push(`LOCATION:${icsEscape(e.location)}`);
     if (e.geo) L.push(`GEO:${e.geo[0].toFixed(6)};${e.geo[1].toFixed(6)}`);
     if (e.description) L.push(`DESCRIPTION:${icsEscape(e.description)}`);
@@ -173,24 +228,26 @@ export function matchEvent(m, data, { emoji = true } = {}) {
   const c = data.config;
   const v = m.venue ? data.venues[m.venue] : null;
   const home = teamName(m.home, c), away = teamName(m.away, c);
+  const own = m.home === c.team || m.away === c.team;
+  const url = c.siteUrl && own ? new URL(matchPath(data.source.season, m.code), c.siteUrl).href : c.siteUrl;
   const summary = m.played
     ? `${home} ${m.sets[0]}-${m.sets[1]} ${away}`
-    : `${emoji ? '🏐 ' : ''}${home} – ${away}`;
+    : `${m.postponed ? 'Reporté · ' : emoji ? '🏐 ' : ''}${home} – ${away}`;
   const lines = [`${data.source.pouleLabel} · Journée ${m.journee}`];
   if (v) lines.push(`${prettyName(v.name)}${v.street ? ' — ' + prettyName(v.street) : ''}${v.city ? ', ' + v.postcode + ' ' + prettyCity(v.city) : ''}`);
   else if (m.venueName) lines.push(prettyName(m.venueName));
   if (m.referee) lines.push(`Arbitrage : ${prettyName(m.referee)}`);
   if (m.played && m.setScores?.length) lines.push(`Sets : ${m.setScores.map(s => s.join('-')).join(', ')}`);
   if (m.sheetUrl) lines.push(`Feuille de match : ${m.sheetUrl}`);
-  if (c.siteUrl) lines.push(`Toutes les infos : ${c.siteUrl}`);
+  if (url) lines.push(`Toutes les infos : ${url}`);
   const location = v
     ? [prettyName(v.name), v.street && prettyName(v.street), v.postcode && `${v.postcode} ${prettyCity(v.city)}`].filter(Boolean).join(', ')
     : (m.venueName ? prettyName(m.venueName) : '');
   return {
     uid: `${m.code}-${data.source.season.replace('/', '-')}@vc-lievin-r1`,
     date: m.date, time: m.time, durationMin: c.matchDurationMinutes,
-    summary, description: lines.join('\n'), location,
+    summary, description: lines.join('\n'), location, cancelled: m.postponed,
     geo: v?.lat != null ? [v.lat, v.lon] : null,
-    url: c.siteUrl || null
+    url: url || null
   };
 }

@@ -1,11 +1,15 @@
 import {
-  kickoff, teamName, shortName, prettyName, prettyCity, computeStandings, compareRows, applyResult, matchPoints, buildIcs, matchEvent
+  kickoff, resultExpectedAt, matchPhase, featuredMatch, matchPath, seasonSlug, MATCH_STATUS, teamName, shortName, prettyName, prettyCity, computeStandings, compareRows, applyResult, matchPoints, buildIcs, matchEvent
 } from './lib.js';
 import { QR } from './qr.js';
 
 // ---------- Petits outils ----------
 
 const TZ = 'Europe/Paris';
+const siteRoot = new URL('./', document.baseURI);
+const routeMatch = location.pathname.slice(siteRoot.pathname.length).match(/^match\/(\d{4}-\d{4})\/([A-Z0-9]+)\/(?:index\.html)?$/);
+const fixturePath = m => matchPath(D.source.season, m.code);
+const fixtureUrl = m => new URL(fixturePath(m), D.config.siteUrl || siteRoot).href;
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const cap = s => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
@@ -96,6 +100,8 @@ const RES = {
 
 let D; // données brutes (data/data.json)
 let M; // modèle dérivé
+let dataUnavailable = false;
+let archivedMatch = false;
 const state = {
   view: 'accueil',
   calMode: store.get('calMode') || 'team',
@@ -108,7 +114,13 @@ const state = {
   sim: {},
   installTab: DEVICE.platform
 };
-const push = { sub: null, busy: false, error: null, topics: (() => { try { return JSON.parse(store.get('topics')) || TOPICS.map(t => t[0]); } catch { return TOPICS.map(t => t[0]); } })() };
+const push = { sub: null, registered: false, busy: false, error: null, topics: (() => {
+  try {
+    const saved = JSON.parse(store.get('topics'));
+    if (Array.isArray(saved)) return saved;
+  } catch { /* réglages locaux illisibles */ }
+  return TOPICS.map(t => t[0]);
+})() };
 
 // ---------- Modèle ----------
 
@@ -136,7 +148,6 @@ function buildModel() {
   const now = Date.now();
   const teams = D.standings.map(s => s.team);
   const matches = D.matches.map(m => ({ ...m, ko: kickoff(m) })).sort((a, b) => a.ko - b.ko);
-  const LIVE = 3 * 3600e3;
   const isOurs = m => m.home === T || m.away === T;
   const ours = matches.filter(isOurs);
   const played = matches.filter(m => m.played);
@@ -144,8 +155,8 @@ function buildModel() {
     T, now, teams, matches, ours, played, isOurs,
     byCode: new Map(matches.map(m => [m.code, m])),
     row: t => D.standings.find(s => s.team === t),
-    next: ours.find(m => !m.played && m.ko.getTime() > now - LIVE),
-    pending: ours.filter(m => !m.played && m.ko.getTime() <= now - LIVE),
+    next: ours.find(m => !m.played && !m.postponed && resultExpectedAt(m) > now),
+    featured: featuredMatch(ours, now),
     last: ours.filter(m => m.played).at(-1),
     journees: [...new Set(matches.map(m => m.journee))].sort((a, b) => a - b)
   };
@@ -199,7 +210,7 @@ const homeCity = () => prettyCity(D.venues[D.homeVenue]?.city || 'Liévin');
 const floorTxt = f => (f ? cap(f.replace(/^type\s+/i, '').toLowerCase()) : null);
 
 function travel(m) {
-  if (!m.time) return null;
+  if (!m.time || m.postponed) return null;
   const v = venueOf(m);
   const buf = D.config.arrivalBufferMinutes ?? 60;
   if (persp(m).home) return { label: 'Arrivée conseillée', at: m.ko.getTime() - buf * 60e3, buf };
@@ -209,8 +220,8 @@ function travel(m) {
 }
 
 const refToken = () => D.config.refereeToken || D.config.team.replace(/\s+\d+$/, '');
-const refDuties = () => M.matches.filter(m => !m.played && !M.isOurs(m) && m.referee
-  && new RegExp(`(^|\\s)${refToken()}(\\s|$)`, 'i').test(m.referee) && m.ko.getTime() > M.now - 3 * 3600e3);
+const refDuties = () => M.matches.filter(m => !m.played && !m.postponed && !M.isOurs(m) && m.referee
+  && new RegExp(`(^|\\s)${refToken()}(\\s|$)`, 'i').test(m.referee) && resultExpectedAt(m) > M.now);
 
 function daysFromToday(m) {
   return Math.round((Date.parse(m.date) - Date.parse(isoParis(new Date()))) / 864e5);
@@ -290,12 +301,18 @@ function previousMeeting(m) {
 // ---------- Rendu général ----------
 
 function render() {
-  const v = VIEWS.find(x => x.id === state.view) ? state.view : 'accueil';
-  document.querySelectorAll('[data-nav]').forEach(a => a.setAttribute('aria-current', a.dataset.nav === v ? 'page' : 'false'));
-  const html = { accueil: viewHome, calendrier: viewCalendar, classement: viewStandings, adversaires: viewOpponents, stats: viewStats, app: viewApp }[v]();
-  $('#app').innerHTML = `<div class="view">${html}</div>`;
+  const match = routeMatch && M.byCode.get(routeMatch[2]);
+  const v = routeMatch ? 'match' : state.view;
+  document.querySelectorAll('[data-nav]').forEach(a => {
+    a.setAttribute('aria-current', a.dataset.nav === v || (v === 'match' && a.dataset.nav === 'calendrier') ? 'page' : 'false');
+  });
+  const views = { accueil: viewHome, calendrier: viewCalendar, classement: viewStandings, adversaires: viewOpponents, stats: viewStats, app: viewApp };
+  const page = v === 'match' ? viewFixture(match) : views[v]();
+  $('#app').innerHTML = `<div class="view">${page}</div>`;
   drawCharts();
-  document.title = v === 'accueil' ? `${D.config.clubShort ?? 'VC Liévin'} R1` : `${VIEWS.find(x => x.id === v).label} · ${N(M.T)}`;
+  if (match) document.title = `${N(match.home)} ${match.played ? match.sets.join('–') : '–'} ${N(match.away)} · ${D.config.clubShort}`;
+  else if (v === 'accueil') document.title = `${D.config.clubShort ?? 'VC Liévin'} R1`;
+  else if (v !== 'match') document.title = `${VIEWS.find(x => x.id === v).label} · ${N(M.T)}`;
   tick();
 }
 
@@ -303,7 +320,7 @@ function renderChrome() {
   const fresh = $('#fresh');
   const age = (Date.now() - Date.parse(D.generatedAt)) / 36e5;
   const ago = age < 1 ? 'il y a moins d\'1 h' : age < 24 ? `il y a ${Math.floor(age)} h` : `le ${fmt(new Date(D.generatedAt), { day: 'numeric', month: 'short' })}`;
-  fresh.dataset.state = age > 36 ? 'late' : 'ok';
+  fresh.dataset.state = dataUnavailable || age > 36 ? 'late' : 'ok';
   fresh.title = `Données FFVB récupérées le ${fmt(new Date(D.generatedAt), { dateStyle: 'full', timeStyle: 'short' })}. Touchez pour actualiser.`;
   const ab = $('#appbtn');
   const abLabel = DEVICE.standalone ? 'Notifications' : 'Installer l\'application';
@@ -311,7 +328,8 @@ function renderChrome() {
   ab.setAttribute('aria-label', abLabel);
   ab.title = abLabel;
   const short = age < 24 ? fmt(new Date(D.generatedAt), { hour: '2-digit', minute: '2-digit' }).replace(':', 'h') : fmt(new Date(D.generatedAt), { day: 'numeric', month: 'short' });
-  fresh.innerHTML = `<span class="fresh__long">Mis à jour ${ago}</span><span class="fresh__short">MAJ ${short}</span>`;
+  fresh.innerHTML = dataUnavailable ? '<span>Données en cache</span>'
+    : `<span class="fresh__long">Mis à jour ${ago}</span><span class="fresh__short">MAJ ${short}</span>`;
   $('#brand-sub').textContent = D.source.pouleLabel.replace('Régionale 1 Masculins', 'R1 Masculins');
   $('#brand-name').textContent = N(M.T);
   const v = D.venues[D.homeVenue];
@@ -322,86 +340,137 @@ function renderChrome() {
 
 // ---------- Accueil ----------
 
-function viewHome() {
-  // Sur mobile, les deux colonnes se fondent en une seule liste et --o fixe l'ordre de lecture.
-  const slot = (o, html) => (html ? `<div class="slot" style="--o:${o}">${html}</div>` : '');
-  return `
-  <div class="cols cols--home home-grid">
-    <div class="stack">
-      ${slot(1, heroHTML())}
-      ${slot(2, appPromo())}
-      ${slot(3, M.pending.map(m => `<div class="alert">${icon('clock')}<div><b>Résultat en attente</b> · ${esc(N(m.home))} – ${esc(N(m.away))} (${esc(shortDate(m))}). La FFVB ne l'a pas encore publié ; il apparaîtra ici dès sa saisie.</div></div>`).join(''))}
-      <div class="cols cols--2">
-        ${slot(6, lastResultCard())}
-        ${slot(7, scoutCard())}
-      </div>
-      ${slot(8, journeeCard())}
-    </div>
-    <div class="stack">
-      ${slot(4, positionCard())}
-      ${slot(5, raceCard())}
-      ${slot(9, seasonCard())}
-      ${slot(10, refCard())}
-      ${slot(11, subscribeCard())}
-    </div>
-  </div>`;
+function dataNotice() {
+  if (archivedMatch) return '';
+  if (!dataUnavailable && Date.now() - Date.parse(D.generatedAt) <= 36 * 3600e3) return '';
+  const published = fmt(new Date(D.generatedAt), { dateStyle: 'medium', timeStyle: 'short' });
+  return `<p class="publication-note">${icon('clock')} Données FFVB du ${esc(published)}${dataUnavailable ? ' · dernière publication disponible' : ''}</p>`;
 }
 
-function heroHTML() {
-  const m = M.next;
-  if (!m) {
-    const r = M.row(M.T);
-    return `<section class="hero hero--quiet"><div class="hero__court">${COURT}</div>
-      <div class="hero__top"><span class="chip chip--solid">Saison terminée</span></div>
-      <div class="hero__teams"><div class="hero__team"><b>${esc(N(M.T))}</b></div></div>
-      <p class="hero__when">${ordTxt(r.rank)} · ${plural(r.pts, 'point')} · ${r.won} V – ${r.lost} D</p></section>`;
-  }
+function viewHome() {
+  const featured = M.featured;
+  const rank = M.row(M.T);
+  const related = featured?.played || featured?.postponed ? M.next : M.last;
+  const other = related && related.code !== featured?.code ? related : null;
+  return `
+    ${dataNotice()}
+    <div class="home-lead">
+      ${featured ? matchHero(featured) : '<section class="card"><h1>Liévin 2</h1><p>Le calendrier sera affiché dès sa publication par la FFVB.</p></section>'}
+      <aside class="home-sidebar" aria-label="À suivre">
+        ${other ? matchPreview(other, other.played ? 'Dernier résultat' : 'Prochain match') : ''}
+        <a class="home-rank card" href="#classement">
+          <span class="home-rank__value">${ord(rank.rank)}</span>
+          <span><b>Au classement</b><small>${plural(rank.pts, 'point')} · ${rank.won} V – ${rank.lost} D</small></span>
+          <span class="home-rank__arrow" aria-hidden="true">→</span>
+        </a>
+        ${refCard()}
+      </aside>
+    </div>
+    ${journeeCard(M.last?.journee ?? featured?.journee)}
+    ${appPromo() || subscribeCard()}`;
+}
+
+function matchPreview(m, label) {
+  const p = persp(m);
+  return `<a class="match-preview card" href="${esc(fixturePath(m))}">
+    <span class="eyebrow">${esc(label)}</span>
+    <strong>${m.played ? esc(p.sf + '–' + p.sa) : esc(hour(m.time))}</strong>
+    <span>${p.home ? 'contre' : 'chez'} <b>${esc(N(p.opp))}</b></span>
+    <small>${esc(shortDate(m))}</small>
+  </a>`;
+}
+
+function matchHero(m, detail = false) {
+  const phase = matchPhase(m);
   const p = persp(m);
   const v = venueOf(m);
-  const us = M.row(M.T), them = M.row(p.opp);
-  const t = travel(m);
-  const prev = previousMeeting(m);
-  const live = Date.now() >= m.ko.getTime();
-  const facts = [
-    `<span>Classement <b>${ordTxt(us.rank)}</b> (${plural(us.pts, 'pt')}) contre <b>${ordTxt(them.rank)}</b> (${plural(them.pts, 'pt')})</span>`,
-    m.referee ? `<span>Arbitrage <b>${esc(prettyName(m.referee))}</b></span>` : '',
-    prev?.played ? `<span>Match aller <b>${esc(`${RES[persp(prev).code].letter} ${persp(prev).sf}-${persp(prev).sa}`)}</b></span>` : '',
-    t ? `<span>${esc(t.label)} <b>${clock(t.at)}</b>${t.drive ? ` (${dur(t.drive)} de route${t.est ? ' estimée' : ''})` : ` (${t.buf} min avant)`}</span>` : ''
-  ].filter(Boolean).join('');
-  const tile = (attrs, ic, label) => `<${attrs.startsWith('href') ? 'a' : 'button type="button"'} class="tile" ${attrs}>${icon(ic)}<span>${label}</span></${attrs.startsWith('href') ? 'a' : 'button'}>`;
-  return `
-  <section class="hero" aria-labelledby="hero-title">
-    <div class="hero__court">${COURT}</div>
-    <div class="hero__top">
-      <span class="chip ${live ? 'chip--live' : 'chip--solid'}">${live ? 'Match en cours' : 'Prochain match'}</span>
-      <span>Journée ${m.journee}</span><span aria-hidden="true">·</span>
-      <span>${p.home ? 'À domicile' : 'À l\'extérieur'}</span>
+  const schedulable = phase === 'today' || phase === 'upcoming';
+  const t = schedulable ? travel(m) : null;
+  const label = phase === 'upcoming' && !detail ? 'Prochain match' : MATCH_STATUS[phase];
+  const timing = phase === 'postponed' ? 'Nouvelle date à confirmer'
+    : m.played ? longDate(m)
+      : `${whenText(m)} · ${hour(m.time)}`;
+  const button = (action, ic, text, main = false, extra = '') => `<button class="btn${main ? ' btn--light' : ''}" type="button" data-action="${action}" data-code="${esc(m.code)}"${extra}>${icon(ic)}${text}</button>`;
+  const link = (href, text, main = false) => `<a class="btn${main ? ' btn--light' : ''}" href="${esc(href)}">${text}</a>`;
+  const primary = schedulable
+    ? (phase === 'today' && v ? button('route', 'nav', 'Itinéraire', true) : button('agenda', 'calplus', 'Ajouter à l’agenda', true))
+    : detail ? button('share', 'share', 'Partager le match', true)
+      : link(fixturePath(m), m.played ? 'Voir le résultat' : 'Voir la fiche match', true);
+  const secondary = detail
+    ? (schedulable ? (phase === 'today' && v ? button('agenda', 'calplus', 'Agenda') : v ? button('route', 'nav', 'Itinéraire') : '') + button('share', 'share', 'Partager') : '')
+    : (schedulable ? link(fixturePath(m), 'Fiche match') : M.next && M.next !== m ? link(fixturePath(M.next), 'Prochain match') : '');
+  const countdown = phase === 'today' && m.time && m.ko - Date.now() <= 90 * 60e3;
+  return `<section class="hero match-hero" data-match-phase="${phase}" aria-labelledby="match-title">
+    <div class="hero__court" aria-hidden="true">${COURT}</div>
+    <div class="match-hero__meta">
+      <span class="match-hero__status">${esc(label)}</span><span>J${m.journee} · ${p.home ? 'Domicile' : 'Extérieur'}</span>
+      ${m.rescheduled && !m.played ? '<span>Nouvelle date</span>' : ''}
     </div>
-    <h2 id="hero-title" class="sr">Prochain match : ${esc(N(M.T))} ${p.home ? 'reçoit' : 'chez'} ${esc(N(p.opp))}</h2>
-    <p class="hero__when">${esc(whenText(m))} · ${esc(hour(m.time))}</p>
-    <div class="hero__teams">
-      <div class="hero__team"><b>${esc(N(M.T))}</b><span class="rank">${ordTxt(us.rank)}</span></div>
-      <span class="hero__vs">${p.home ? 'reçoit' : 'chez'}</span>
-      <div class="hero__team hero__team--them"><b>${esc(N(p.opp))}</b><span class="rank">${ordTxt(them.rank)}</span></div>
+    <h1 class="match-hero__teams" id="match-title">
+      <span><span>${esc(N(m.home))}</span>${m.played ? `<strong>${m.sets[0]}</strong>` : ''}</span>
+      <span><span>${esc(N(m.away))}</span>${m.played ? `<strong>${m.sets[1]}</strong>` : ''}</span>
+    </h1>
+    <div class="match-hero__info">
+      <p class="match-hero__when">${esc(timing)}</p>
+      ${v && phase !== 'postponed' && !m.played ? `<p class="match-hero__place">${icon('pin')}<span><b>${esc(vName(v))}</b>${v.city ? ' · ' + esc(vCity(v)) : ''}</span></p>` : ''}
+      ${phase === 'pending' ? '<p class="small">Le score sera affiché dès sa publication par la FFVB.</p>' : ''}
     </div>
-    <div class="hero__row">
-      <div>
-        <div class="count__label">${live ? 'Coup d\'envoi donné à ' + esc(hour(m.time)) : 'Coup d\'envoi dans'}</div>
-        <div class="count" data-count="${m.ko.getTime()}" aria-live="off">${countCells(m.ko.getTime())}</div>
-      </div>
-      ${v ? `<div class="hero__place">
-        <strong>${icon('pin', 'i-inline')} ${esc(vName(v))}</strong>
-        <span class="sub">${esc(vAddr(v) || vCity(v))}${v.driveMin && !p.home ? ` · ${dur(v.driveMin)} · ${Math.round(v.driveKm)} km` : ''}</span>
-      </div>` : ''}
-    </div>
-    <div class="tiles">
-      ${v ? tile(`data-action="route" data-code="${m.code}"`, 'nav', 'Itinéraire') : ''}
-      ${tile(`data-action="agenda" data-code="${m.code}"`, 'calplus', 'Agenda')}
-      ${tile(`data-action="share" data-code="${m.code}"`, 'share', 'Partager')}
-      ${tile(`data-action="poster" data-kind="next" data-code="${m.code}"`, 'image', 'Affiche')}
-    </div>
-    <div class="hero__facts">${facts}</div>
+    <div class="btns match-hero__actions">${primary}${secondary}</div>
+    ${t && !p.home ? `<p class="match-hero__travel">${icon('car')} ${esc(t.label)} à <b>${clock(t.at)}</b> · ${dur(t.drive)} de route${t.est ? ' estimée' : ''}</p>` : ''}
+    ${countdown ? `<div class="match-count"><span>Coup d’envoi dans</span><span class="num" data-count="${m.ko.getTime()}"></span></div>` : ''}
   </section>`;
+}
+
+function viewFixture(m) {
+  if (!m || !M.isOurs(m)) return '<div class="card"><h1>Fiche match indisponible</h1><p><a class="link" href="./#calendrier">Voir le calendrier de Liévin 2</a></p></div>';
+  const p = persp(m);
+  const v = venueOf(m);
+  const table = M.row(M.T);
+  const published = fmt(new Date(D.generatedAt), { dateStyle: 'medium', timeStyle: 'short' });
+  const canPlay = !m.played && !m.postponed;
+  const score = m.played ? `<section class="card fixture-card">
+    <div class="card__head"><h2 class="card__title">Le match set par set</h2>${resultChip(p)}</div>
+    ${p.sets.length ? `<p class="small fixture-set-key">${esc(N(M.T))} <span>–</span> ${esc(N(p.opp))}</p>${setsHTML(p)}` : '<p class="muted small">Détail des sets indisponible.</p>'}
+    <p class="fixture-score-note">${m.forfeit ? 'Résultat sur forfait.' : `${RES[p.code].label} · ${plural(p.pts, 'point')} au classement`}</p>
+    ${m.sheetUrl ? `<a class="btn" href="${esc(m.sheetUrl)}" target="_blank" rel="noopener">${icon('sheet')}Feuille officielle FFVB</a>` : ''}
+  </section>` : '';
+  const practical = canPlay ? `<section class="card fixture-card">
+    <h2 class="card__title">Infos pratiques</h2>
+    ${v ? `<dl class="facts">
+      <div><dt>Salle</dt><dd><b>${esc(vName(v))}</b>${vAddr(v) ? '<br>' + esc(vAddr(v)) : ''}</dd></div>
+      ${v.note ? `<div><dt>Accès</dt><dd>${esc(cap(v.note.toLowerCase()))}</dd></div>` : ''}
+      ${m.referee ? `<div><dt>Arbitrage</dt><dd>${esc(prettyName(m.referee))}</dd></div>` : ''}
+    </dl>` : '<p>La salle reste à confirmer.</p>'}
+  </section>` : '';
+  const standings = `<section class="card fixture-card"><h2 class="card__title">Au classement</h2>
+    ${m.rankAtPublication ? `<p>De la ${ordTxt(m.rankAtPublication.before)} à la ${ordTxt(m.rankAtPublication.after)} place lors de la publication du score.</p>` : ''}
+    <p><b>${ordTxt(table.rank)}</b> · ${plural(table.pts, 'point')} au dernier classement FFVB de cette saison.</p>
+    ${!archivedMatch ? '<a class="link" href="./#classement">Voir le classement</a>' : ''}
+  </section>`;
+  return `
+    <div class="fixture-breadcrumb"><a href="./#calendrier">← Calendrier</a><span>Saison ${esc(D.source.season)}</span></div>
+    ${dataNotice()}
+    ${matchHero(m, true)}
+    <div class="cols cols--2">
+      <div class="stack">${score || practical}${canPlay ? scoutCard(m) : ''}</div>
+      <div class="stack">
+        ${standings}
+        <section class="card fixture-card"><h2 class="card__title">Partager la rencontre</h2>
+          <div class="btns">
+            ${canPlay ? `<button type="button" class="btn" data-action="share" data-code="${esc(m.code)}">${icon('share')}Partager</button>` : ''}
+            <button type="button" class="btn" data-action="copy" data-text="${esc(fixtureUrl(m))}">Copier le lien</button>
+            ${!m.postponed ? `<button type="button" class="btn" data-action="poster" data-kind="${m.played ? 'result' : 'next'}" data-code="${esc(m.code)}">${icon('image')}Créer une affiche</button>` : ''}
+          </div>
+          <details class="fixture-qr">
+            <summary>Afficher le QR code</summary>
+            <img loading="lazy" src="${esc(fixturePath(m))}qr.png" width="160" height="160" alt="QR code de la fiche match">
+            <a class="link" href="${esc(fixturePath(m))}qr.png" download="qr-${esc(m.code)}.png">Télécharger le QR code</a>
+          </details>
+        </section>
+        ${!archivedMatch && !m.played ? '<a class="btn fixture-follow" href="./#notifications">Activer les rappels et résultats</a>' : ''}
+      </div>
+    </div>
+    <p class="publication-note">Données officielles FFVB · ${esc(published)}</p>`;
 }
 
 /** Choix de l'application de navigation, plus l'adresse à copier. */
@@ -489,45 +558,22 @@ function drawCharts() {
 let resizeT;
 window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => M && drawCharts(), 150); });
 
-function countCells(ko) {
-  let s = Math.max(0, Math.floor((ko - Date.now()) / 1000));
-  const d = Math.floor(s / 86400); s -= d * 86400;
-  const h = Math.floor(s / 3600); s -= h * 3600;
-  const mi = Math.floor(s / 60); s -= mi * 60;
-  const cell = (v, l) => `<span class="count__cell"><b>${String(v).padStart(2, '0')}</b><span>${l}</span></span>`;
-  return cell(d, d > 1 ? 'jours' : 'jour') + cell(h, 'h') + cell(mi, 'min') + cell(s, 's');
-}
-
 function tick() {
-  document.querySelectorAll('[data-count]').forEach(el => { el.innerHTML = countCells(+el.dataset.count); });
+  const el = $('[data-count]');
+  if (!el) return;
+  const time = +el.dataset.count;
+  if (Date.now() >= time && !document.querySelector('dialog[open]')) {
+    M = buildModel();
+    render();
+  } else {
+    const seconds = Math.max(0, Math.ceil((time - Date.now()) / 1000));
+    const minutes = Math.floor(seconds / 60);
+    const value = n => String(n).padStart(2, '0');
+    el.textContent = `${minutes >= 60 ? value(Math.floor(minutes / 60)) + ':' : ''}${value(minutes % 60)}:${value(seconds % 60)}`;
+  }
 }
 
-function lastResultCard() {
-  const m = M.last;
-  if (!m) return `<section class="card"><div class="card__head"><h2 class="card__title">Dernier résultat</h2></div><p class="empty">Aucun match joué pour l'instant.</p></section>`;
-  const p = persp(m);
-  return `
-  <section class="card" aria-labelledby="last-t">
-    <div class="card__head"><h2 class="card__title" id="last-t">Dernier résultat</h2><span class="eyebrow">J${m.journee} · ${esc(shortDate(m))}</span></div>
-    <div class="vsline">
-      <div class="result-line">${teamHTML(m.home)}<b class="score__big num" style="font-size:30px">${m.sets[0]}</b></div>
-      <div class="result-line">${teamHTML(m.away)}<b class="score__big num" style="font-size:30px">${m.sets[1]}</b></div>
-    </div>
-    <hr class="divider">
-    <div class="stack" style="gap:10px">
-      <div class="result-line">${resultChip(p)}<span class="small muted num">${p.pf} – ${p.pa} pts</span></div>
-      ${setsHTML(p)}
-      <div class="btns">
-        ${m.sheetUrl ? `<a class="btn btn--sm" href="${esc(m.sheetUrl)}" target="_blank" rel="noopener">${icon('sheet')}Feuille de match</a>` : ''}
-        <button class="btn btn--sm" type="button" data-action="poster" data-kind="result" data-code="${m.code}">${icon('image')}Affiche</button>
-      </div>
-    </div>
-  </section>`;
-}
-
-function scoutCard() {
-  const m = M.next;
-  if (!m) return '';
+function scoutCard(m) {
   const opp = persp(m).opp;
   const r = M.row(opp);
   const theirs = form(opp, 3).reverse();
@@ -558,73 +604,27 @@ function prowHTML(m) {
   const us = M.isOurs(m);
   const mid = m.played
     ? `<b>${m.sets[0]}<span class="muted"> - </span>${m.sets[1]}</b><span class="when">${esc(shortDate(m))}</span>`
-    : `<b class="small" style="font:700 15px var(--body)">${esc(hour(m.time))}</b><span class="when">${esc(shortDate(m))}</span>`;
+    : m.postponed ? '<b class="small">Reporté</b>'
+      : `<b class="small" style="font:700 15px var(--body)">${esc(hour(m.time))}</b><span class="when">${esc(shortDate(m))}</span>`;
   const v = venueOf(m);
   return `<div class="prow${us ? ' is-us' : ''}">
     <span class="when mono">${esc(m.code)}</span>
     ${teamHTML(m.home, { right: true })}
-    <span class="mid">${mid}</span>
+    ${us ? `<a class="mid" href="${esc(fixturePath(m))}" aria-label="Fiche ${esc(N(m.home))} – ${esc(N(m.away))}">${mid}</a>` : `<span class="mid">${mid}</span>`}
     ${teamHTML(m.away)}
-    ${!m.played && v ? `<span class="when" style="grid-column:2/-1">${icon('pin', 'i-inline')} ${esc(vName(v))}${v.city ? ', ' + esc(vCity(v)) : ''}${m.referee ? ` · Arbitrage : ${esc(prettyName(m.referee))}` : ''}</span>` : ''}
+    ${!m.played && !m.postponed && v ? `<span class="when" style="grid-column:2/-1">${icon('pin', 'i-inline')} ${esc(vName(v))}${v.city ? ', ' + esc(vCity(v)) : ''}${m.referee ? ` · Arbitrage : ${esc(prettyName(m.referee))}` : ''}</span>` : ''}
   </div>`;
 }
 
-function journeeCard() {
-  const j = M.next?.journee ?? M.last?.journee;
+function journeeCard(j) {
   if (!j) return '';
   const list = M.matches.filter(m => m.journee === j);
+  const completed = list.filter(m => m.played).length;
   return `
   <section class="card card--flush" aria-labelledby="jt">
-    <div class="card__head"><h2 class="card__title" id="jt">Journée ${j} dans la poule</h2><a class="link" href="#calendrier" data-goto-poule="${j}">Toutes les journées</a></div>
+    <div class="card__head"><h2 class="card__title" id="jt">Le point sur la journée ${j}</h2><a class="link" href="#calendrier" data-goto-poule="${j}">Toutes les journées</a></div>
+    <p class="round-status small muted">${plural(completed, 'résultat publié', 'résultats publiés')} sur ${list.length} rencontres</p>
     <div class="mlist" style="margin-top:6px">${list.map(prowHTML).join('')}</div>
-  </section>`;
-}
-
-function positionCard() {
-  const st = D.standings;
-  const r = M.row(M.T);
-  const leader = st[0];
-  const above = st[r.rank - 2], below = st[r.rank];
-  const i = r.rank - 1;
-  const from = Math.max(0, Math.min(i - 2, st.length - 5));
-  const slice = st.slice(from, from + 5);
-  const gaps = [
-    r.rank > 1 ? `<span>À <b>${plural(leader.pts - r.pts, 'pt')}</b> du leader (${esc(N(leader.team))})</span>` : `<span><b>En tête</b> de la poule</span>`,
-    above && r.rank > 2 ? (above.pts === r.pts
-      ? `<span><b>À égalité</b> avec le ${ordTxt(above.rank)} (${esc(N(above.team))})</span>`
-      : `<span>À <b>${plural(above.pts - r.pts, 'pt')}</b> de la ${ordTxt(above.rank)} place</span>`) : '',
-    below ? (below.pts === r.pts
-      ? `<span><b>À égalité</b> avec le ${ordTxt(below.rank)} (${esc(N(below.team))})</span>`
-      : `<span><b>${plural(r.pts - below.pts, 'pt')}</b> d'avance sur le ${ordTxt(below.rank)}</span>`) : ''
-  ].filter(Boolean).join('');
-  return `
-  <section class="card card--flush" aria-labelledby="pos-t">
-    <div class="card__head"><h2 class="card__title" id="pos-t">Au classement</h2><a class="link" href="#classement">Complet</a></div>
-    <div style="padding:6px 18px 14px" class="stack">
-      <div class="posbox"><div class="posbox__rank">${ord(r.rank)}</div><div class="gaps">${gaps}</div></div>
-      <div class="result-line"><span class="eyebrow">Forme</span>${formHTML(M.T)}</div>
-    </div>
-    <div class="tablewrap"><table>
-      <thead><tr><th class="t-left" colspan="2">Équipe</th><th>Pts</th><th>J</th><th>V-D</th></tr></thead>
-      <tbody>${slice.map(s => `<tr class="mini${s.team === M.T ? ' us' : ''}"><td class="rk">${s.rank}</td><td class="t-left">${teamHTML(s.team)}</td><td class="pts">${s.pts}</td><td>${s.played}</td><td>${s.won}-${s.lost}</td></tr>`).join('')}</tbody>
-    </table></div>
-  </section>`;
-}
-
-function seasonCard() {
-  const ours = M.ours;
-  const nPlayed = ours.filter(m => m.played).length;
-  const home = ours.filter(m => persp(m).home).length;
-  const r = M.row(M.T);
-  return `
-  <section class="card" aria-labelledby="season-t">
-    <div class="card__head"><h2 class="card__title" id="season-t">La saison</h2><a class="link" href="#calendrier">Calendrier</a></div>
-    ${progressHTML()}
-    <div class="kpis" style="margin-top:14px">
-      <div class="kpi"><b class="num">${nPlayed}<small>/${ours.length}</small></b><span>matchs joués</span></div>
-      <div class="kpi"><b class="num">${r.setsFor}–${r.setsAgainst}</b><span>sets</span></div>
-      <div class="kpi"><b class="num">${home}</b><span>matchs à domicile</span></div>
-    </div>
   </section>`;
 }
 
@@ -725,11 +725,12 @@ function matchRow(m) {
   const isNext = m === M.next;
   const right = m.played
     ? `<span class="mrow__res">${resultChip(p)}<span class="small muted num">${p.pf}-${p.pa}</span></span>`
-    : `<span class="mrow__res"><b style="font-size:19px">${esc(m.time ? hour(m.time) : '–')}</b>${isNext ? '<span class="chip chip--live">Prochain</span>' : `<span class="small muted">${esc(relDay(m) || (daysFromToday(m) > 0 ? `dans ${daysFromToday(m)} j` : ''))}</span>`}</span>`;
+    : m.postponed ? '<span class="chip chip--bonus">Reporté</span>'
+      : `<span class="mrow__res"><b style="font-size:19px">${esc(m.time ? hour(m.time) : '–')}</b>${isNext ? '<span class="chip chip--live">Prochain</span>' : `<span class="small muted">${esc(relDay(m) || (daysFromToday(m) > 0 ? `dans ${daysFromToday(m)} j` : ''))}</span>`}</span>`;
   return `
   <details class="mrow"${isNext ? ' open' : ''}>
     <summary class="mrow__sum">
-      <span class="datebox${isNext ? ' is-next' : ''}"><span>${esc(fmt(m.ko, { weekday: 'short' }).replace('.', ''))}</span><b>${esc(fmt(m.ko, { day: 'numeric' }))}</b><span>${esc(fmt(m.ko, { month: 'short' }).replace('.', ''))}</span></span>
+      <span class="datebox${isNext ? ' is-next' : ''}">${m.postponed ? '<b>–</b>' : `<span>${esc(fmt(m.ko, { weekday: 'short' }).replace('.', ''))}</span><b>${esc(fmt(m.ko, { day: 'numeric' }))}</b><span>${esc(fmt(m.ko, { month: 'short' }).replace('.', ''))}</span>`}</span>
       <span class="mrow__main">
         <span class="mrow__line">${ha(m)}<span class="team">${badge(p.opp, 'sm')}<span class="team__name">${p.home ? '' : 'à '}${esc(N(p.opp))}</span></span></span>
         <span class="mrow__meta"><span>J${m.journee}</span>${v ? `<span>${esc(vName(v))}${v.city ? ', ' + esc(vCity(v)) : ''}</span>` : ''}${!p.home && v?.driveMin ? `<span>${icon('car', 'i-inline')} ${dur(v.driveMin)}</span>` : ''}</span>
@@ -742,7 +743,7 @@ function matchRow(m) {
 
 function matchDetail(m) {
   const p = persp(m);
-  const v = venueOf(m);
+  const v = m.postponed ? null : venueOf(m);
   const t = travel(m);
   const prev = previousMeeting(m);
   const facts = [];
@@ -757,17 +758,18 @@ function matchDetail(m) {
     const pp = persp(prev);
     facts.push(['Match aller', prev.played ? `${resultChip(pp)} <span class="muted">${esc(shortDate(prev))}</span>` : esc(shortDate(prev))]);
   }
-  facts.push(['Match', `<span class="mono">${esc(m.code)}</span> · ${esc(longDate(m))}`]);
+  facts.push(['Match', `<span class="mono">${esc(m.code)}</span> · ${m.postponed ? 'Nouvelle date à confirmer' : esc(longDate(m))}`]);
   return `
     ${m.played ? `<div class="stack" style="gap:8px">${setsHTML(p)}</div>` : ''}
     <dl class="facts">${facts.map(([k, val]) => `<div><dt>${esc(k)}</dt><dd>${val}</dd></div>`).join('')}</dl>
     <div class="btns">
+      <a class="btn btn--primary btn--sm" href="${esc(fixturePath(m))}">Ouvrir la fiche match</a>
       ${v ? `<a class="btn btn--sm" href="${esc(mapsUrl(v))}" target="_blank" rel="noopener">${icon('nav')}Itinéraire</a>` : ''}
       ${v && wazeUrl(v) ? `<a class="btn btn--sm" href="${esc(wazeUrl(v))}" target="_blank" rel="noopener">${icon('car')}Waze</a>` : ''}
-      ${!m.played ? `<button class="btn btn--sm" type="button" data-action="agenda" data-code="${m.code}">${icon('calplus')}Agenda</button>
+      ${!m.played && !m.postponed ? `<button class="btn btn--sm" type="button" data-action="agenda" data-code="${m.code}">${icon('calplus')}Agenda</button>
         <button class="btn btn--sm" type="button" data-action="share" data-code="${m.code}">${icon('share')}Partager</button>` : ''}
       ${m.sheetUrl ? `<a class="btn btn--sm" href="${esc(m.sheetUrl)}" target="_blank" rel="noopener">${icon('sheet')}Feuille de match</a>` : ''}
-      <button class="btn btn--sm" type="button" data-action="poster" data-kind="${m.played ? 'result' : 'next'}" data-code="${m.code}">${icon('image')}Affiche</button>
+      ${!m.postponed ? `<button class="btn btn--sm" type="button" data-action="poster" data-kind="${m.played ? 'result' : 'next'}" data-code="${m.code}">${icon('image')}Affiche</button>` : ''}
     </div>`;
 }
 
@@ -798,7 +800,7 @@ function viewStandings() {
   const z = D.config.zones || {};
   const n = D.standings.length;
   const rows = D.standings.map(s => {
-    const was = prev?.[s.team]?.rank;
+  const was = prev?.[s.team]?.rank;
     const delta = was ? was - s.rank : 0;
     const zone = z.promotion && s.rank <= z.promotion ? ' zone-up' : z.relegation && s.rank > n - z.relegation ? ' zone-down' : '';
     return `<tr class="${s.team === M.T ? 'us' : ''}${zone}">
@@ -868,13 +870,15 @@ function bumpChart(hist, width) {
 const SIM_RESULTS = ['3-0', '3-1', '3-2', '2-3', '1-3', '0-3'];
 
 function simCard() {
-  const open = M.journees.filter(j => M.matches.some(m => m.journee === j && !m.played));
+  const remaining = M.matches.filter(m => !m.played && !m.postponed);
+  const open = [...new Set(remaining.map(m => m.journee))].sort((a, b) => a - b);
   if (!open.length) return '';
-  const j = state.simJ ?? M.next?.journee ?? open[0];
-  const list = M.matches.filter(m => m.journee === j && !m.played);
+  const j = open.includes(state.simJ) ? state.simJ : open.includes(M.next?.journee) ? M.next.journee : open[0];
+  const list = remaining.filter(m => m.journee === j);
   const base = D.standings.map(s => ({ ...s }));
   const rows = new Map(base.map(r => [r.team, r]));
-  const simulated = Object.entries(state.sim).filter(([code]) => M.byCode.get(code));
+  const available = new Set(remaining.map(m => m.code));
+  const simulated = Object.entries(state.sim).filter(([code]) => available.has(code));
   for (const [code, res] of simulated) {
     const m = M.byCode.get(code);
     const [a, b] = res.split('-').map(Number);
@@ -1052,9 +1056,10 @@ function viewStats() {
   const ours = M.ours.filter(m => m.played).map(m => ({ m, ...persp(m) }));
   if (!ours.length) return `<div class="pagehead"><div><h1>Statistiques</h1></div></div><section class="card"><p class="empty">Les statistiques apparaîtront après le premier match.</p></section>`;
   const sets = ours.flatMap(x => x.sets.map((s, i) => ({ s, i, x })));
-  const sw = sets.filter(z => z.s[0] > z.s[1]).length;
-  const pf = ours.reduce((a, x) => a + x.pf, 0), pa = ours.reduce((a, x) => a + x.pa, 0);
-  const tb = ours.filter(x => x.sets.length === 5);
+  const sw = ours.reduce((a, x) => a + x.sf, 0), sl = ours.reduce((a, x) => a + x.sa, 0);
+  const pf = sets.reduce((a, x) => a + x.s[0], 0), pa = sets.reduce((a, x) => a + x.s[1], 0);
+  const average = p => sets.length ? (p / sets.length).toFixed(1) : '–';
+  const tb = ours.filter(x => x.sf + x.sa === 5);
   const close = sets.filter(z => Math.abs(z.s[0] - z.s[1]) <= 2);
   const split = home => { const l = ours.filter(x => x.home === home); return { n: l.length, w: l.filter(x => x.win).length, pts: l.reduce((a, x) => a + x.pts, 0), sf: l.reduce((a, x) => a + x.sf, 0), sa: l.reduce((a, x) => a + x.sa, 0) }; };
   const H = split(true), A = split(false);
@@ -1065,14 +1070,14 @@ function viewStats() {
   <div class="kpis">
     <div class="kpi"><b class="num">${r.won}–${r.lost}</b><span>victoires – défaites</span></div>
     <div class="kpi"><b class="num">${r.pts}</b><span>points au classement</span></div>
-    <div class="kpi"><b class="num">${sw}–${sets.length - sw}</b><span>sets gagnés – perdus (${Math.round((sw / sets.length) * 100)} %)</span></div>
-    <div class="kpi"><b class="num">${(pf / sets.length).toFixed(1)}</b><span>points marqués par set</span></div>
-    <div class="kpi"><b class="num">${(pa / sets.length).toFixed(1)}</b><span>points encaissés par set</span></div>
+    <div class="kpi"><b class="num">${sw}–${sl}</b><span>sets gagnés – perdus${sw + sl ? ` (${Math.round(sw / (sw + sl) * 100)} %)` : ''}</span></div>
+    <div class="kpi"><b class="num">${average(pf)}</b><span>points marqués par set</span></div>
+    <div class="kpi"><b class="num">${average(pa)}</b><span>points encaissés par set</span></div>
     <div class="kpi"><b class="num">${tb.filter(x => x.win).length}–${tb.filter(x => !x.win).length}</b><span>tie-breaks gagnés – perdus</span></div>
     <div class="kpi"><b class="num">${close.filter(z => z.s[0] > z.s[1]).length}–${close.filter(z => z.s[0] < z.s[1]).length}</b><span>sets serrés (2 pts d'écart)</span></div>
   </div>
   <section class="card"><div class="card__head"><h2 class="card__title">Écart de points, set par set</h2><span class="eyebrow">Au-dessus : set gagné</span></div>
-    <div class="tablewrap"><div class="chartbox" id="margins">${marginChart(ours)}</div></div>
+    ${sets.length ? `<div class="tablewrap"><div class="chartbox" id="margins">${marginChart(ours.filter(x => x.sets.length))}</div></div>` : '<p class="empty">Détail des sets indisponible.</p>'}
   </section>
   <div class="cols cols--3">
     <section class="card"><div class="card__head"><h2 class="card__title">Domicile / extérieur</h2></div>
@@ -1145,15 +1150,15 @@ function recordsCard(ours) {
   const pool = ours ? M.played.filter(M.isOurs) : M.played;
   if (!pool.length) return '';
   const allSets = pool.flatMap(m => m.setScores.map((s, i) => ({ m, s, i })));
-  const longest = allSets.reduce((a, b) => (b.s[0] + b.s[1] > a.s[0] + a.s[1] ? b : a));
+  const longest = allSets.reduce((a, b) => (!a || b.s[0] + b.s[1] > a.s[0] + a.s[1] ? b : a), null);
   const margin = m => Math.abs(m.points[0] - m.points[1]);
-  const closest = pool.reduce((a, b) => (margin(b) < margin(a) ? b : a));
+  const closest = pool.filter(m => m.points.some(p => p > 0)).reduce((a, b) => (!a || margin(b) < margin(a) ? b : a), null);
   const big = pool.reduce((a, b) => (Math.abs(b.sets[0] - b.sets[1]) * 1000 + margin(b) > Math.abs(a.sets[0] - a.sets[1]) * 1000 + margin(a) ? b : a));
-  const five = pool.filter(m => m.setScores.length === 5).length;
+  const five = pool.filter(m => m.sets[0] + m.sets[1] === 5).length;
   const lbl = m => `${N(m.home)} – ${N(m.away)} · J${m.journee}`;
   const items = [
-    ['Set le plus long', `${longest.s[0]}-${longest.s[1]}`, `${lbl(longest.m)}, ${longest.i === 4 ? 'tie-break' : 'set ' + (longest.i + 1)}`],
-    ['Match le plus serré', `${closest.points[0]}-${closest.points[1]}`, `${lbl(closest)} (${closest.sets[0]}-${closest.sets[1]})`],
+    ...(longest ? [['Set le plus long', `${longest.s[0]}-${longest.s[1]}`, `${lbl(longest.m)}, ${longest.i === 4 ? 'tie-break' : 'set ' + (longest.i + 1)}`]] : []),
+    ...(closest ? [['Match le plus serré', `${closest.points[0]}-${closest.points[1]}`, `${lbl(closest)} (${closest.sets[0]}-${closest.sets[1]})`]] : []),
     ...(ours ? [] : [bigWin(big)]),
     ['Matchs en 5 sets', `${five}/${pool.length}`, ours ? 'matchs de Liévin allés au tie-break' : 'matchs de la poule allés au tie-break']
   ];
@@ -1177,13 +1182,17 @@ async function copy(text, done = 'Lien copié') {
 
 function shareText(m) {
   const v = venueOf(m);
-  return [`🏐 ${N(m.home)} – ${N(m.away)}`, `${longDate(m)} · ${hour(m.time)} · Journée ${m.journee}`, v ? `${vName(v)}, ${vAddr(v)}` : '', D.config.siteUrl || location.href.split('#')[0]].filter(Boolean).join('\n');
+  const teams = `${N(m.home)} ${m.played ? m.sets.join('–') : '–'} ${N(m.away)}`;
+  const detail = m.postponed ? 'Match reporté · nouvelle date à confirmer'
+    : m.played ? `Résultat officiel · ${longDate(m)}` : `${longDate(m)} · ${hour(m.time)} · Journée ${m.journee}`;
+  return [`🏐 ${teams}`, detail, v && !m.postponed && !m.played ? [vName(v), vAddr(v)].filter(Boolean).join(', ') : '', fixtureUrl(m)].filter(Boolean).join('\n');
 }
 
 async function share(m) {
   const text = shareText(m);
   if (navigator.share) {
-    try { await navigator.share({ title: `${N(m.home)} – ${N(m.away)}`, text }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    try { await navigator.share({ title: `${N(m.home)} – ${N(m.away)}`, text: text.slice(0, text.lastIndexOf('\n')), url: fixtureUrl(m) }); return; }
+    catch (e) { if (e.name === 'AbortError') return; }
   }
   copy(text, 'Infos du match copiées');
 }
@@ -1201,7 +1210,9 @@ function agendaMenu(m) {
   const end = new Date(m.ko.getTime() + (D.config.matchDurationMinutes || 120) * 60e3);
   const z = d => d.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
   const ev = matchEvent(m, D);
-  const g = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(ev.summary)}&dates=${z(m.ko)}/${z(end)}&location=${encodeURIComponent(ev.location)}&details=${encodeURIComponent(ev.description)}`;
+  const dates = m.time ? `${z(m.ko)}/${z(end)}`
+    : `${m.date.replace(/-/g, '')}/${z(new Date(Date.parse(m.date) + 86400e3)).slice(0, 8)}`;
+  const g = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(ev.summary)}&dates=${dates}&location=${encodeURIComponent(ev.location)}&details=${encodeURIComponent(ev.description)}`;
   const dlg = $('#sheet');
   dlg.innerHTML = `<div class="sheet__in">
     <button type="button" class="iconbtn sheet__close" data-action="close" aria-label="Fermer">${icon('x')}</button>
@@ -1220,23 +1231,28 @@ function agendaMenu(m) {
 
 // ---------- Affiches (réseaux sociaux) ----------
 
-async function poster(kind, m) {
+async function poster(kind, m, format = 'post') {
   const dlg = $('#poster');
+  const request = Symbol();
+  dlg._request = request;
   dlg.innerHTML = `<div class="poster__in"><img alt="Affiche en préparation"><p class="small muted">Préparation de l'affiche…</p></div>`;
   if (!dlg.open) dlg.showModal();
   try { await Promise.all(['900 120px "Big Shoulders Display"', '800 60px "Big Shoulders Display"', '600 30px Figtree', '700 30px "JetBrains Mono"'].map(f => document.fonts.load(f))); } catch { /* polices de secours */ }
+  if (!dlg.open || dlg._request !== request) return;
   const c = document.createElement('canvas');
-  c.width = 1080; c.height = 1350;
+  const story = kind !== 'app' && format === 'story';
+  c.width = 1080; c.height = story ? 1920 : 1350;
   const g = c.getContext('2d');
   const RED = '#D3122B', W = '#FFFFFF';
   const disp = (w, s) => `${w} ${s}px "Big Shoulders Display", "Arial Narrow", Impact, sans-serif`;
   const body = (w, s) => `${w} ${s}px Figtree, system-ui, sans-serif`;
   const fit = (txt, font, max, size) => { let s = size; do { g.font = font(s); s -= 4; } while (g.measureText(txt).width > max && s > 20); return s + 4; };
-  g.fillStyle = RED; g.fillRect(0, 0, 1080, 1350);
+  g.fillStyle = RED; g.fillRect(0, 0, c.width, c.height);
   // Terrain stylisé en filigrane.
   g.save(); g.globalAlpha = 0.13; g.strokeStyle = W; g.lineWidth = 6; g.translate(600, 760); g.rotate((-8 * Math.PI) / 180);
   g.strokeRect(-620, -310, 1240, 620); g.lineWidth = 14; g.beginPath(); g.moveTo(0, -360); g.lineTo(0, 360); g.stroke();
   g.lineWidth = 6; g.beginPath(); g.moveTo(-207, -310); g.lineTo(-207, 310); g.moveTo(207, -310); g.lineTo(207, 310); g.stroke(); g.restore();
+  if (story) g.translate(0, 245);
   g.fillStyle = W; g.fillRect(0, 1290, 1080, 60);
   g.fillStyle = W; g.textBaseline = 'alphabetic';
   g.font = disp(900, 54); g.fillText((D.config.clubShort || 'VC Liévin').toUpperCase(), 72, 120);
@@ -1296,15 +1312,20 @@ async function poster(kind, m) {
   }
   g.fillStyle = RED; g.font = body(700, 26); g.fillText(`${N(M.T).toUpperCase()} · SAISON ${D.source.season}`, 72, 1330);
   const url = c.toDataURL('image/png');
-  const file = m ? `affiche-${m.code}-${kind}.png` : 'affiche-app-vc-lievin.png';
+  const file = m ? `affiche-${m.code}-${kind}${story ? '-story' : ''}.png` : 'affiche-app-vc-lievin.png';
+  const formats = m ? `<div class="seg" role="group" aria-label="Format de l'affiche">
+    <button type="button" data-action="poster" data-kind="${kind}" data-code="${esc(m.code)}" data-format="post" aria-pressed="${!story}">Publication</button>
+    <button type="button" data-action="poster" data-kind="${kind}" data-code="${esc(m.code)}" data-format="story" aria-pressed="${story}">Story</button>
+  </div>` : '';
   dlg.innerHTML = `<div class="poster__in">
-    <img src="${url}" alt="${m ? `Affiche ${esc(N(m.home))} – ${esc(N(m.away))}` : 'Affiche : installez l\'app VC Liévin'}" width="1080" height="1350">
+    ${formats}
+    <img src="${url}" alt="${m ? `Affiche ${esc(N(m.home))} – ${esc(N(m.away))}` : 'Affiche : installez l\'app VC Liévin'}" width="${c.width}" height="${c.height}">
     <div class="btns">
       <a class="btn btn--primary" href="${url}" download="${file}">${icon('download')}Télécharger</a>
       <button class="btn" type="button" data-action="poster-share" data-file="${file}">${icon('share')}Partager</button>
       <button class="btn" type="button" data-action="close">Fermer</button>
     </div>
-    <p class="note">Format 1080 × 1350, prêt pour Instagram et Facebook. Sur téléphone, un appui long sur l'image permet aussi de l'enregistrer.</p>
+    <p class="note">PNG · ${c.width} × ${c.height}</p>
   </div>`;
   dlg._canvas = c;
 }
@@ -1423,13 +1444,13 @@ function notifCard() {
     ? '<p class="note">Sur iPhone, les notifications s\'activent depuis l\'app installée (iOS 16.4 ou plus récent) : installez-la, ouvrez-la depuis l\'écran d\'accueil, puis revenez ici.</p>'
     : '<p class="note">Ce navigateur ne gère pas les notifications. Essayez Chrome, Safari ou Firefox.</p>';
   else if (perm === 'denied') status = `<div class="alert">${icon('alert')}<div>Les notifications sont bloquées pour VC Liévin. Autorisez-les dans les réglages ${DEVICE.ios ? '(Réglages › Notifications › VC Liévin)' : 'du téléphone ou du navigateur'}, puis revenez ici.</div></div>`;
-  const actions = !usable ? '' : push.sub
+  const actions = !usable ? '' : push.registered
     ? `<button type="button" class="btn btn--primary" data-action="push-save">Enregistrer mes choix</button>
        <button type="button" class="btn" data-action="push-test">${icon('bell')}Envoyer un test</button>
        <button type="button" class="btn" data-action="push-off">Désactiver</button>`
     : `<button type="button" class="btn btn--primary btn--big" data-action="push-on">${icon('bell')}Activer les notifications</button>`;
-  return `<section class="card" aria-labelledby="notif-t">
-    <div class="card__head"><h2 class="card__title" id="notif-t">Notifications</h2>${push.sub ? `<span class="chip chip--win">${icon('check', 'i-inline')} Activées</span>` : ''}</div>
+  return `<section class="card" id="notifications" aria-labelledby="notif-t">
+    <div class="card__head"><h2 class="card__title" id="notif-t">Notifications</h2>${push.registered ? `<span class="chip chip--win">${icon('check', 'i-inline')} Activées</span>` : ''}</div>
     ${status}
     <div class="switches">${TOPICS.map(([k, label, desc]) => `
       <label class="switch${usable ? '' : ' is-off'}"><input type="checkbox" data-topic="${k}"${push.topics.includes(k) ? ' checked' : ''}${usable ? '' : ' disabled'}>
@@ -1445,9 +1466,9 @@ function notifCard() {
         ['Notifications possibles', ready ? 'oui' : 'non'],
         ['Autorisation', { granted: 'accordée', denied: 'refusée', default: 'pas encore demandée' }[perm] || perm],
         ['Service hors connexion', swReg?.active ? 'actif' : 'pas encore actif'],
-        ['Abonnement', push.sub ? 'enregistré' : 'aucun']
+        ['Abonnement', push.registered ? 'enregistré' : push.sub ? 'en attente de confirmation' : 'aucun']
       ].map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
-      ${push.sub ? `<label class="switch" style="margin-top:8px"><input type="checkbox" data-topic="admin" data-autosave${push.topics.includes('admin') ? ' checked' : ''}>
+      ${push.registered ? `<label class="switch" style="margin-top:8px"><input type="checkbox" data-topic="admin" data-autosave${push.topics.includes('admin') ? ' checked' : ''}${usable ? '' : ' disabled'}>
         <span class="switch__ui" aria-hidden="true"></span><span class="switch__txt"><b>Alertes techniques</b><small>Pour l'administrateur du site : panne de mise à jour, jeton expiré.</small></span></label>` : ''}
     </details>
   </section>`;
@@ -1559,10 +1580,21 @@ async function pushInit(reg) {
   push.sub = await swReg.pushManager.getSubscription();
   // Une fois par semaine, on rappelle au service que cet appareil est abonné.
   const last = +store.get('pushSync') || 0;
-  if (push.sub && Notification.permission === 'granted' && Date.now() - last > 7 * 864e5) {
-    pushCall('/subscribe', { subscription: push.sub.toJSON(), topics: push.topics }).then(() => store.set('pushSync', String(Date.now()))).catch(() => {});
+  push.registered = Boolean(push.sub && Notification.permission === 'granted' && store.get('pushEndpoint') === push.sub.endpoint);
+  if (push.sub && Notification.permission === 'granted' && (!push.registered || Date.now() - last > 7 * 864e5)) {
+    try { await registerPush(push.topics); } catch (e) { push.error = explain(e, 'service'); }
   }
   if (state.view === 'app' || state.view === 'accueil') render();
+}
+
+async function registerPush(topics) {
+  await pushCall('/subscribe', { subscription: push.sub.toJSON(), topics });
+  push.registered = true;
+  push.topics = topics;
+  push.error = null;
+  store.set('topics', JSON.stringify(topics));
+  store.set('pushEndpoint', push.sub.endpoint);
+  store.set('pushSync', String(Date.now()));
 }
 
 /** Réabonnement sans geste (autorisation déjà accordée), par exemple quand le navigateur a renouvelé ses clés. */
@@ -1593,7 +1625,7 @@ function enablePush() {
     return;
   }
   // Sur iPhone, subscribe() doit être appelé immédiatement dans le geste : il affiche lui-même la demande d'autorisation.
-  const pending = swReg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBytes(D.config.vapidPublicKey) });
+  const pending = push.sub || swReg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBytes(D.config.vapidPublicKey) });
   push.busy = true;
   push.error = null;
   render();
@@ -1605,10 +1637,7 @@ async function finishEnable(pending, topics) {
   try {
     push.sub = await pending;
     step = 'service';
-    await pushCall('/subscribe', { subscription: push.sub.toJSON(), topics });
-    push.topics = topics;
-    store.set('topics', JSON.stringify(topics));
-    store.set('pushSync', String(Date.now()));
+    await registerPush(topics);
     toast('Notifications activées');
   } catch (e) {
     if (e?.name === 'InvalidStateError') await swReg.pushManager.getSubscription().then(o => o?.unsubscribe()).catch(() => {});
@@ -1622,12 +1651,14 @@ async function finishEnable(pending, topics) {
 async function savePush() {
   const topics = chosenTopics();
   if (!topics.length) return disablePush();
+  push.busy = true;
+  render();
   try {
-    await pushCall('/subscribe', { subscription: push.sub.toJSON(), topics });
-    push.topics = topics;
-    store.set('topics', JSON.stringify(topics));
+    await registerPush(topics);
     toast('Choix enregistrés');
-  } catch (e) { toast(e.message); }
+  } catch (e) { push.error = explain(e, 'service'); }
+  push.busy = false;
+  render();
 }
 
 async function testPush() {
@@ -1643,44 +1674,119 @@ async function testPush() {
 }
 
 async function disablePush() {
+  push.busy = true;
+  render();
   try {
-    await pushCall('/unsubscribe', { endpoint: push.sub.endpoint }).catch(() => {});
+    const endpoint = push.sub.endpoint;
     await push.sub.unsubscribe();
-  } finally {
     push.sub = null;
+    push.registered = false;
+    push.error = null;
+    store.set('pushEndpoint', '');
+    store.set('pushSync', '');
     toast('Notifications désactivées');
-    render();
+    await pushCall('/unsubscribe', { endpoint });
+  } catch (e) {
+    push.error = push.sub ? `La désactivation a échoué : ${e.message}` : explain(e, 'service');
   }
+  push.busy = false;
+  render();
 }
 
 navigator.serviceWorker?.addEventListener('message', async e => {
   if (e.data?.type !== 'resubscribe' || !D || !pushConfigured() || Notification.permission !== 'granted') return;
-  try { push.sub = await subscribe(); await pushCall('/subscribe', { subscription: push.sub.toJSON(), topics: push.topics }); } catch { /* prochaine fois */ }
+  try {
+    push.sub = await subscribe();
+    push.registered = false;
+    await registerPush(push.topics);
+  } catch (e) { push.error = explain(e, 'service'); }
+  if (state.view === 'app') render();
 });
 
 // ----- Données fraîches à chaque retour dans l'app -----
 
 let lastFetch = 0;
-async function loadData() {
-  const res = await fetch('data/data.json', { cache: 'no-cache' });
+let dataRequest;
+let redrawAfterDialog = false;
+async function fetchSnapshot(path) {
+  const res = await fetch(path, { cache: 'no-cache' });
   if (!res.ok) throw new Error(res.status);
-  lastFetch = Date.now();
-  return res.json();
+  const data = await res.json();
+  if (!Number.isFinite(Date.parse(data?.generatedAt)) || !data.config || !data.source || !data.teams || !data.venues
+      || !Array.isArray(data.matches) || !Array.isArray(data.standings) || !data.standings.some(s => s.team === data.config.team)) {
+    throw new Error('Données FFVB invalides');
+  }
+  return { data, cached: res.headers.get('X-VCL-Cache') === 'fallback' };
+}
+
+async function loadData() {
+  const live = await fetchSnapshot('data/data.json');
+  if (!routeMatch || routeMatch[1] === seasonSlug(live.data.source.season)) return { ...live, archived: false };
+  const archive = await fetchSnapshot(`data/seasons/${routeMatch[1]}.json`);
+  if (seasonSlug(archive.data.source.season) !== routeMatch[1]) throw new Error('Saison archivée invalide');
+  return { ...archive, archived: true };
 }
 
 async function refreshData(manual) {
+  dataRequest ??= reload().finally(() => { dataRequest = null; });
+  const msg = await dataRequest;
+  if (manual) toast(msg);
+}
+
+async function reload() {
   try {
-    const d = await loadData();
-    const changed = d.generatedAt !== D.generatedAt;
-    const before = M.next?.code;
-    D = d;
-    M = buildModel();
-    renderChrome();
-    if ((changed || M.next?.code !== before || manual) && !document.querySelector('dialog[open]')) render();
-    if (manual) toast(changed ? 'Nouvelles données chargées' : 'Les données sont déjà à jour');
+    const { data, cached, archived } = await loadData();
+    const stateChanged = dataUnavailable !== cached || archivedMatch !== archived;
+    dataUnavailable = cached;
+    archivedMatch = archived;
+    lastFetch = Date.now();
+    if (!D) {
+      D = data;
+      M = buildModel();
+      renderChrome();
+      render();
+      setInterval(tick, 1000);
+      if (!archivedMatch) setInterval(() => { M = buildModel(); renderWhenReady(); refreshData(false); }, 600e3);
+      if ('serviceWorker' in navigator && window.isSecureContext && window.top === window) {
+        navigator.serviceWorker.register('sw.js').then(pushInit).catch(e => report('sw:register', e));
+      }
+      navigator.clearAppBadge?.().catch(() => {});
+      if (location.hash === '#notifications') $('#notifications')?.scrollIntoView();
+    } else {
+      const changed = Date.parse(data.generatedAt) > Date.parse(D.generatedAt);
+      const before = M.featured?.code;
+      if (changed) {
+        if (data.source.season !== D.source.season) {
+          state.sim = {};
+          state.simJ = state.pouleJ = null;
+          state.pouleTeam = '';
+        }
+        D = data;
+      }
+      M = buildModel();
+      renderChrome();
+      if (changed || stateChanged || M.featured?.code !== before) renderWhenReady();
+      if (changed && !cached) return 'Nouvelles données chargées';
+    }
+    return cached ? 'Données hors connexion affichées' : 'Les données sont déjà à jour';
   } catch {
-    if (manual) toast('Pas de connexion : les données affichées sont conservées');
+    if (!D) {
+      $('#fresh').innerHTML = '<span>Réessayer</span>';
+      if (!routeMatch || !$('#app .match-hero')) {
+        $('#app').innerHTML = `<div class="card"><p><b>Impossible de charger les données.</b></p><button class="btn" type="button" data-action="refresh">Réessayer</button></div>`;
+      }
+    } else if (!dataUnavailable) {
+      dataUnavailable = true;
+      renderChrome();
+      renderWhenReady();
+    }
+    return 'Impossible d’actualiser les données FFVB';
   }
+}
+
+function renderWhenReady() {
+  redrawAfterDialog = Boolean(document.querySelector('dialog[open]'));
+  if (!redrawAfterDialog) render();
 }
 
 document.addEventListener('visibilitychange', () => {
@@ -1688,20 +1794,20 @@ document.addEventListener('visibilitychange', () => {
   navigator.clearAppBadge?.().catch(() => {});
   if (Date.now() - lastFetch > 10 * 60e3) refreshData(false);
 });
+window.addEventListener('online', () => refreshData(false));
 
 // ---------- Événements ----------
-
-function go(view) {
-  state.view = view;
-  if (location.hash.slice(1) !== view) history.replaceState(null, '', '#' + view);
-  render();
-  window.scrollTo({ top: 0 });
-}
 
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-team],[data-action],[data-cal],[data-calmode],[data-j],[data-sim],[data-goto-poule]');
   if (!el) return;
+  const action = el.dataset.action;
+  if (action === 'theme') return toggleTheme();
+  if (action === 'refresh') return refreshData(true);
+  if (action === 'close') return el.closest('dialog')?.close();
+  if (!M) return;
   const code = el.dataset.code && M.byCode.get(el.dataset.code);
+  if (el.dataset.code && !code) return;
   if (el.dataset.gotoPoule) { state.calMode = 'poule'; state.pouleJ = +el.dataset.gotoPoule; state.pouleTeam = ''; return; }
   if (el.dataset.team && !el.dataset.action) { e.preventDefault(); openTeam(el.dataset.team); return; }
   if (el.dataset.cal) { state[el.dataset.cal] = el.dataset.val; render(); return; }
@@ -1712,19 +1818,16 @@ document.addEventListener('click', e => {
     if (!state.sim[el.dataset.sim]) delete state.sim[el.dataset.sim];
     render(); return;
   }
-  switch (el.dataset.action) {
+  switch (action) {
     case 'share': share(code); break;
     case 'agenda': agendaMenu(code); break;
     case 'route': routeMenu(code); break;
     case 'ics': download(`${code.code}.ics`, new Blob([buildIcs({ name: N(M.T), events: [matchEvent(code, D)] })], { type: 'text/calendar' })); break;
-    case 'poster': poster(el.dataset.kind, code); break;
+    case 'poster': poster(el.dataset.kind, code, el.dataset.format); break;
     case 'poster-share': sharePoster(el.dataset.file); break;
     case 'copy': copy(el.dataset.text); break;
-    case 'close': el.closest('dialog')?.close(); break;
     case 'showall': state.showAll = !state.showAll; render(); break;
     case 'simreset': state.sim = {}; render(); break;
-    case 'theme': toggleTheme(); break;
-    case 'refresh': refreshData(true); break;
     case 'install': installApp(); break;
     case 'installtab': state.installTab = el.dataset.tab; render(); break;
     case 'promo-hide': store.set(el.dataset.key, '1'); render(); break;
@@ -1739,11 +1842,12 @@ document.addEventListener('click', e => {
 document.addEventListener('change', e => {
   if (e.target.id === 'poule-team') { state.pouleTeam = e.target.value; render(); }
   if (e.target.id === 'sim-j') { state.simJ = +e.target.value; render(); }
-  if (e.target.matches('[data-autosave]') && push.sub) savePush();
+  if (e.target.matches('[data-autosave]') && push.registered && !push.busy) savePush();
 });
 
 // Fermer une feuille en touchant le fond.
 document.addEventListener('click', e => { if (e.target.tagName === 'DIALOG') e.target.close(); });
+document.addEventListener('close', () => { if (redrawAfterDialog) renderWhenReady(); }, true);
 
 // Infobulles des graphiques + mise en avant d'une équipe dans la courbe.
 let tipEl = null;
@@ -1782,8 +1886,15 @@ function toggleTheme() {
 }
 
 window.addEventListener('hashchange', () => {
+  if (routeMatch) return;
   const v = location.hash.slice(1);
-  if (VIEWS.some(x => x.id === v) && v !== state.view) { state.view = v; render(); window.scrollTo({ top: 0 }); }
+  const view = v === 'notifications' ? 'app' : VIEWS.some(x => x.id === v) ? v : 'accueil';
+  if (view !== state.view) {
+    state.view = view;
+    if (M) render();
+  }
+  if (v === 'notifications') $('#notifications')?.scrollIntoView();
+  else window.scrollTo({ top: 0 });
 });
 
 // ---------- Démarrage ----------
@@ -1795,23 +1906,9 @@ async function start() {
     if (a.closest('.tabbar')) a.innerHTML = `${icon(v.icon)}<span>${v.label}</span>`;
   });
   const hv = location.hash.slice(1);
-  if (VIEWS.some(x => x.id === hv)) state.view = hv;
-  try {
-    D = await loadData();
-  } catch (e) {
-    $('#app').innerHTML = `<div class="card"><p><b>Impossible de charger les données.</b></p><p class="small muted">Vérifiez votre connexion puis rechargez la page.</p></div>`;
-    return;
-  }
-  M = buildModel();
-  renderChrome();
-  render();
-  setInterval(tick, 1000);
-  // Recalcule les états « prochain match », « en cours »… toutes les 10 minutes.
-  setInterval(() => { M = buildModel(); if (!document.querySelector('dialog[open]')) render(); }, 600e3);
-  if ('serviceWorker' in navigator && /^https:|^http:\/\/localhost/.test(location.href) && window.top === window) {
-    navigator.serviceWorker.register('sw.js').then(pushInit).catch(e => report('sw:register', e));
-  }
-  navigator.clearAppBadge?.().catch(() => {});
+  if (hv === 'notifications') state.view = 'app';
+  else if (VIEWS.some(x => x.id === hv)) state.view = hv;
+  await refreshData(false);
 }
 
 start();

@@ -6,9 +6,11 @@ const MIN = 60e3;
 const HOUR = 60 * MIN;
 
 function parisClock(now) {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', hourCycle: 'h23', hour: '2-digit', minute: '2-digit' })
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Paris', hourCycle: 'h23', hour: '2-digit', minute: '2-digit', year: 'numeric', month: '2-digit', day: '2-digit'
+  })
     .formatToParts(new Date(now)).map(x => [x.type, x.value]));
-  return { h: +p.hour, m: +p.minute };
+  return { h: +p.hour, m: +p.minute, date: `${p.year}-${p.month}-${p.day}` };
 }
 
 /**
@@ -18,23 +20,28 @@ function parisClock(now) {
 export function updateDue(data, now, last) {
   const since = now - (last?.at || 0);
   if (since < 25 * MIN) return null; // une mise à jour est déjà en route
-  const { h, m } = parisClock(now);
+  const { h, m, date } = parisClock(now);
   // Chaque matin vers 6h30 : mise à jour complète.
-  if (h === 6 && m >= 30 && m < 45) return 'full';
+  const morning = +kickoff({ date, time: '06:30' });
+  const lastFull = last?.fullAt ?? (last?.mode === 'full' && dispatchSucceeded(last.status) ? last.at : 0);
+  if (now >= morning && h < 8 && lastFull < morning) return 'full';
   // Après chaque match de la poule : toutes les 30 min jusqu'au résultat (Liévin dès 1 h 30, les autres dès 2 h).
   const T = data.config.team;
   for (const match of data.matches) {
-    if (match.played) continue;
+    if (match.played || match.postponed || !match.time) continue;
     const ko = kickoff(match).getTime();
     const ours = match.home === T || match.away === T;
     if (now >= ko + (ours ? 90 : 120) * MIN && now <= ko + 10 * HOUR) return 'quick';
   }
   // Filet de sécurité : jamais plus de 8 h sans mise à jour entre 8h et 23h.
-  if (since > 8 * HOUR && h >= 8 && h <= 23) return 'quick';
+  if (now - (Date.parse(data.generatedAt) || 0) > 8 * HOUR && h >= 8 && h <= 23
+      && (since > 8 * HOUR || last?.status >= 400)) return 'quick';
   return null;
 }
 
-/** Lance le workflow GitHub. Renvoie le code HTTP (204 = lancé). */
+export const dispatchSucceeded = status => status === 200 || status === 204;
+
+/** Lance le workflow GitHub. Renvoie le code HTTP. */
 export async function dispatch(env, mode) {
   const res = await fetch(`https://api.github.com/repos/${env.GITHUB_REPO}/actions/workflows/${env.GITHUB_WORKFLOW}/dispatches`, {
     method: 'POST',
@@ -47,5 +54,6 @@ export async function dispatch(env, mode) {
     },
     body: JSON.stringify({ ref: 'main', inputs: { mode } })
   });
+  await res.body?.cancel();
   return res.status;
 }

@@ -8,9 +8,12 @@
   },
   "scripts": {
     "update": "node scripts/update.mjs",
-    "serve": "npx --yes http-server@14.1.1 -p 8080 -c-1 ."
+    "test": "node --test test/*.test.mjs",
+    "build": "node scripts/build.mjs",
+    "serve": "npm run build && npx --yes http-server@14.1.1 -p 8080 -c-1 dist"
   },
   "dependencies": {
-    "@resvg/resvg-js": "2.6.2"
+    "@resvg/resvg-js": "2.6.2",
+    "qrcode": "1.5.4"
   }
 }

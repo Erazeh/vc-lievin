@@ -6,9 +6,11 @@ et mis à jour automatiquement plusieurs fois par jour.
 
 ## Ce que propose le site
 
-- **Accueil** : prochain match avec compte à rebours, salle, itinéraire (Google Maps, Waze), heure de départ conseillée,
-  arbitrage, dernier résultat set par set, position au classement, fiche de l'adversaire, journée en cours,
-  arbitrages confiés au club.
+- **Accueil** : prochain match, infos pratiques le jour J ou dernier résultat selon le moment, avec le classement
+  et le récapitulatif de la journée. Le compte à rebours apparaît à l’approche du coup d’envoi.
+- **Fiche match** : lien permanent par saison et code FFVB, par exemple `match/2026-2027/1MA045/`.
+  Le même lien affiche l’avant-match, un report éventuel et le résultat officiel. L’aperçu WhatsApp est généré
+  avec le contenu de la fiche. Itinéraire, agenda et QR code téléchargeable restent accessibles depuis la même page.
 - **Calendrier** : les 18 matchs (filtres domicile / extérieur / à venir / joués), détail de chaque rencontre,
   feuille de match officielle, ajout à l'agenda, et toute la poule journée par journée.
 - **Abonnement agenda** : `calendar/lievin-2.ics` se met à jour tout seul dans le téléphone des joueurs et supporters
@@ -19,7 +21,7 @@ et mis à jour automatiquement plusieurs fois par jour.
   confrontations).
 - **Stats** : sets, tie-breaks, sets serrés, domicile / extérieur, écart de points set par set, attaque et défense
   comparées, records.
-- **Affiches** prêtes pour Instagram / Facebook (prochain match et résultat), installable sur l'écran d'accueil
+- **Affiches** en format publication (1080 × 1350) et story (1080 × 1920), application installable sur l'écran d'accueil
   du téléphone, thème clair et sombre.
 
 ## Application iPhone et Android
@@ -43,6 +45,8 @@ Le dossier `push/` contient un petit service Cloudflare Workers (gratuit) :
   avec l'heure de départ), résultats, changements d'horaire ou de salle, arbitrages du club ;
 - toutes les 15 minutes, il relit `data/data.json` du site, détecte ce qui est nouveau et envoie les notifications
   (Web Push chiffré, compatible iPhone iOS 16.4+ et Android) ;
+- les rappels, reports et résultats ouvrent la fiche du match. Un report suspend les rappels jusqu’à la confirmation
+  d’une nouvelle date. Une correction de score ouvre la même fiche ;
 - `npm test` dans `push/` vérifie le chiffrement avec l'implémentation de référence et la détection des événements.
 
 Mise en service (une fois) :
@@ -56,6 +60,9 @@ npx wrangler deploy
 
 Puis renseigner l'adresse du service dans `site.config.json` (`pushApi`). La clé publique (`vapidPublicKey`)
 y est déjà ; la clé privée ne doit jamais être publiée.
+
+Lors de la première mise en ligne des fiches match, publier GitHub Pages avant de déployer le Worker qui envoie
+leurs liens dans les notifications.
 
 ## Rapidité des mises à jour
 
@@ -71,7 +78,9 @@ permission *Actions : lecture et écriture*). Après chaque publication, le work
 `PUSH_REFRESH_KEY` / `REFRESH_KEY`) qui envoie aussitôt les notifications. En cas d'échec, ou si les données ont plus de 30 h,
 une alerte part vers les abonnés « Alertes techniques » (interrupteur dans *Application › Infos techniques*).
 
-Chaque passage régénère aussi `assets/og.png`, l'image d'aperçu des liens partagés (WhatsApp, SMS…), avec le prochain match.
+GitHub Pages reçoit le dossier `dist/`, produit par `npm run build`. La compilation génère la page d’accueil,
+les fiches de Liévin 2, leurs images de partage et le plan du site. Les pages de match affichent aussi un résumé
+lisible avant le chargement du JavaScript.
 
 ## Comment marche la mise à jour
 
@@ -81,6 +90,9 @@ Chaque passage régénère aussi `assets/og.png`, l'image d'aperçu des liens pa
 2. lit quelques fiches de match PDF pour récupérer l'adresse des salles et les couleurs des clubs ;
 3. géolocalise les salles (API Adresse du gouvernement) et calcule le trajet depuis la salle de Liévin (OSRM) ;
 4. écrit `data/data.json` et les calendriers `calendar/*.ics`.
+
+Au changement de saison dans la configuration, le script conserve la dernière publication de la saison précédente
+dans `data/seasons/`. La compilation continue de produire ses anciennes adresses de match.
 
 Le workflow GitHub `.github/workflows/mise-a-jour.yml` le lance chaque matin, le samedi et le dimanche soir,
 enregistre les données et republie le site sur GitHub Pages. Si la FFVB est injoignable, le site garde les données
@@ -103,8 +115,10 @@ Pour forcer une mise à jour : onglet **Actions** du dépôt → « Mise à jour
 ## En local
 
 ```bash
-node scripts/update.mjs
-npx --yes http-server@14.1.1 -p 8080 -c-1 .
+npm ci
+npm run serve
 ```
 
-Puis ouvrir http://localhost:8080.
+Puis ouvrir http://localhost:8080. Le serveur utilise les données déjà présentes dans le dépôt.
+Pour relire la FFVB et reconstruire le site, lancer `npm run update` puis `npm run build`.
+`npm test` vérifie les états de match, la génération des pages et la stabilité de leurs liens.

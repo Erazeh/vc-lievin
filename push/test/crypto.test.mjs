@@ -69,6 +69,7 @@ moved.time = '20:00';
 const after = computeEvents(played, day.state, at('2026-10-24T21:40:00Z'));
 const res = after.notifications.find(n => n.topic === 'results');
 assert.equal(res.title, 'Victoire 3-1 contre Arras 1');
+assert.equal(res.url, 'match/2026-2027/1MA012/');
 assert.match(res.body, /^25-20 · 23-25 · 25-18 · 25-22 · \+3 pts/);
 const chg = after.notifications.find(n => n.topic === 'changes');
 assert.match(chg.body, /jeudi 5 novembre à 20h00 \(au lieu de jeudi 5 novembre à 20h30\)/);
@@ -102,6 +103,25 @@ console.log('✓ rappel d\'arbitrage :', refs[0].title, '—', refs[0].body);
   unplayed.matches.find(x => x.code === m.code).time = null;
   assert.equal(updateDue(unplayed, at('2026-10-24T20:35:00Z'), { at: recent - 3600e3 }), null, 'pas de coup d’envoi fictif');
   console.log('✓ planification : matin, soir de match, anti-doublon, filet de sécurité');
+}
+
+// 6. Un report désactive les rappels. Une correction ouvre la fiche du même match.
+{
+  const revised = structuredClone(data);
+  const m = revised.matches.find(x => x.code === '1MA012');
+  const now = at('2026-10-24T17:30:00Z');
+  const initial = computeEvents(revised, null, now).state;
+  m.postponed = true;
+  const postponed = computeEvents(revised, initial, now);
+  assert.equal(postponed.notifications.filter(n => n.topic === 'reminders').length, 0);
+  assert.ok(postponed.notifications.some(n => n.title.startsWith('Match reporté') && n.url.endsWith('/1MA012/')));
+  Object.assign(m, { played: true, postponed: false, sets: [3, 1], setScores: [] });
+  const result = computeEvents(revised, postponed.state, now + 60e3);
+  m.sets = [3, 2];
+  const corrected = computeEvents(revised, result.state, now + 120e3);
+  assert.equal(corrected.notifications.find(n => n.topic === 'results')?.url, 'match/2026-2027/1MA012/');
+  assert.match(corrected.notifications.find(n => n.topic === 'results').title, /^Score corrigé/);
+  console.log('✓ report, arrêt des rappels et correction du score sur la même fiche');
 }
 
 // 5. Un horaire peut disparaître, puis être à nouveau modifié après un premier changement.

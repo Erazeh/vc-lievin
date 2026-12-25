@@ -28,7 +28,7 @@ export function updateDue(data, now, last) {
   // Après chaque match de la poule : toutes les 30 min jusqu'au résultat (Liévin dès 1 h 30, les autres dès 2 h).
   const T = data.config.team;
   for (const match of data.matches) {
-    if (match.played || !match.time) continue;
+    if (match.played || match.postponed || !match.time) continue;
     const ko = kickoff(match).getTime();
     const ours = match.home === T || match.away === T;
     if (now >= ko + (ours ? 90 : 120) * MIN && now <= ko + 10 * HOUR) return 'quick';

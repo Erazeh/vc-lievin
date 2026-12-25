@@ -1,90 +1,71 @@
-#!/usr/bin/env node
-// Image d'aperçu des liens (WhatsApp, Messenger, SMS…) : le prochain match de l'équipe, régénérée à chaque mise à jour.
-// Écrit assets/og.png et met à jour les balises og: d'index.html (adresse versionnée pour contourner le cache des messageries).
-
-import { readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Resvg } from '@resvg/resvg-js';
-import { kickoff, resultExpectedAt, teamName } from '../assets/lib.js';
+import { kickoff, MATCH_STATUS, matchPhase, teamName } from '../assets/lib.js';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const data = JSON.parse(await readFile(path.join(ROOT, 'data', 'data.json'), 'utf8'));
-const c = data.config;
-const T = c.team;
-const N = t => teamName(t, c);
-const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const up = s => s.toLocaleUpperCase('fr-FR');
-const fmt = (d, o) => new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', ...o }).format(d);
+const fonts = ['BigShouldersDisplay-Black.ttf', 'Figtree-SemiBold.ttf', 'Figtree-ExtraBold.ttf']
+  .map(name => fileURLToPath(new URL('../assets/fonts/' + name, import.meta.url)));
 
-const now = Date.now();
-const next = data.matches
-  .filter(m => (m.home === T || m.away === T) && !m.played && resultExpectedAt(m) > now)
-  .sort((a, b) => kickoff(a) - kickoff(b))[0];
-const row = data.standings.find(s => s.team === T);
+const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
+export const html = value => String(value).replace(/[&<>"]/g, c => entities[c]);
+const upper = value => String(value).toLocaleUpperCase('fr-FR');
+const day = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'full' });
 
-// Big Shoulders est très condensée : environ une demi-cadratin par capitale.
-const fit = (text, max, width = 1060) => Math.min(max, Math.floor(width / (text.length * 0.5)));
-
-let tag, lines;
-if (next) {
-  const home = next.home === T;
-  const opp = home ? next.away : next.home;
-  const when = fmt(kickoff(next), { weekday: 'long', day: 'numeric', month: 'long' });
-  const hour = next.time ? ` · ${+next.time.split(':')[0]}H${next.time.split(':')[1]}` : '';
-  tag = 'PROCHAIN MATCH';
-  lines = { us: up(N(T)), sep: home ? 'REÇOIT' : 'CHEZ', them: up(N(opp)), info: `${up(when)}${hour} · JOURNÉE ${next.journee}` };
-} else {
-  tag = `SAISON ${data.source.season}`;
-  lines = { us: up(N(T)), sep: '', them: '', info: row ? `${row.rank === 1 ? '1ER' : row.rank + 'E'} · ${row.pts} POINTS · ${row.won} VICTOIRES` : '' };
+export function socialPreview(data, match, now = Date.now()) {
+  const club = data.config.clubShort || 'VC Liévin';
+  const names = [match?.home ?? data.config.team, match?.away].filter(Boolean).map(t => teamName(t, data.config));
+  const phase = match && matchPhase(match, now);
+  const title = match?.played ? `${names[0]} ${match.sets.join('–')} ${names[1]}` : names.join(' – ');
+  const status = match ? MATCH_STATUS[phase] : `Saison ${data.source.season}`;
+  const when = match ? day.format(kickoff(match)) : '';
+  const time = match?.time ? match.time.replace(':', 'h') : 'horaire à confirmer';
+  const line = match?.played && match.setScores?.length ? match.setScores.map(set => set.join('–')).join('  ·  ')
+    : match?.postponed ? 'Nouvelle date à confirmer'
+      : match ? `${when} · ${time}` : 'Calendrier, résultats et classement';
+  const venue = match && (data.venues[match.venue]?.name || match.venueName);
+  const description = match
+    ? [status, line.replaceAll('  ·  ', ', '), !match.played && !match.postponed && venue].filter(Boolean).join(' · ')
+    : 'Calendrier, résultats et classement de Liévin 2.';
+  const tag = upper(status);
+  const tagWidth = Math.max(210, tag.length * 22);
+  const size = Math.min(115, ...names.map(name => Math.floor((match?.played ? 850 : 1050) / (name.length * .55))));
+  const rows = names.map((name, i) => {
+    const y = 321 + i * 130;
+    return `<text x="64" y="${y}" font-family="Big Shoulders Display" font-weight="900" font-size="${size}" fill="#FFF">${html(upper(name))}</text>
+    ${match?.played ? `<text x="1136" y="${y}" text-anchor="end" font-family="Big Shoulders Display" font-weight="900" font-size="118" fill="#FFF">${match.sets[i]}</text>` : ''}`;
+  }).join('');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630">
+    <rect width="1200" height="630" fill="#BB122A"/>
+    <g transform="translate(860 310) rotate(-12)" fill="none" stroke="#FFF" stroke-opacity=".16" stroke-width="5">
+      <rect x="-500" y="-230" width="1000" height="460"/><path d="M-166 -230v460M0 -265v530M166 -230v460"/>
+    </g>
+    <text x="64" y="82" font-family="Big Shoulders Display" font-weight="900" font-size="52" fill="#FFF">${html(upper(club))}</text>
+    <text x="1136" y="82" text-anchor="end" font-family="Figtree" font-weight="600" font-size="23" fill="#FFF">${html(data.source.pouleLabel)}</text>
+    <rect x="64" y="124" width="${tagWidth}" height="48" rx="3" fill="#FFF"/>
+    <text x="80" y="157" font-family="Figtree" font-weight="800" font-size="25" fill="#A70E24">${html(tag)}</text>
+    ${rows}
+    <rect y="538" width="1200" height="92" fill="#19151B"/>
+    <text x="64" y="595" font-family="Figtree" font-weight="800" font-size="32" fill="#FFF">${html(line)}</text>
+    ${match?.journee ? `<text x="1136" y="595" text-anchor="end" font-family="Figtree" font-weight="600" font-size="24" fill="#FFF">JOURNÉE ${match.journee}</text>` : ''}
+  </svg>`;
+  const png = new Resvg(svg, { font: { fontFiles: fonts, loadSystemFonts: false, defaultFontFamily: 'Figtree' } }).render().asPng();
+  const version = createHash('sha256').update(png).digest('hex').slice(0, 10);
+  return { title, description, png, version };
 }
 
-const usSize = fit(lines.us, 150);
-const themSize = fit(lines.them, 112);
-const tagW = Math.round(tag.length * 19 + 40);
-const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
-  <rect width="1200" height="630" fill="#D3122B"/>
-  <g transform="translate(760 330) rotate(-8)" fill="none" stroke="#FFFFFF" stroke-opacity="0.13" stroke-width="5">
-    <rect x="-560" y="-280" width="1120" height="560"/><line x1="0" y1="-330" x2="0" y2="330" stroke-width="12"/>
-    <line x1="-187" y1="-280" x2="-187" y2="280"/><line x1="187" y1="-280" x2="187" y2="280"/>
-  </g>
-  <text x="64" y="86" font-family="Big Shoulders Display" font-weight="900" font-size="46" fill="#FFFFFF">${esc(up(c.clubShort || 'VC Liévin'))}</text>
-  <text x="64" y="120" font-family="Figtree" font-weight="600" font-size="22" fill="#FFFFFF">${esc(up(data.source.pouleLabel))}</text>
-  <rect x="64" y="148" width="${tagW}" height="48" fill="#FFFFFF"/>
-  <text x="84" y="185" font-family="Big Shoulders Display" font-weight="900" font-size="36" fill="#D3122B">${esc(tag)}</text>
-  <text x="60" y="${196 + usSize * 0.95}" font-family="Big Shoulders Display" font-weight="900" font-size="${usSize}" fill="#FFFFFF">${esc(lines.us)}</text>
-  ${lines.sep ? `<text x="66" y="${196 + usSize * 0.95 + 46}" font-family="Big Shoulders Display" font-weight="900" font-size="34" letter-spacing="6" fill="#FFFFFF">${esc(lines.sep)}</text>` : ''}
-  ${lines.them ? `<text x="60" y="${196 + usSize * 0.95 + 46 + themSize * 0.92}" font-family="Big Shoulders Display" font-weight="900" font-size="${themSize}" fill="#FFFFFF" fill-opacity="0.86">${esc(lines.them)}</text>` : ''}
-  <rect y="572" width="1200" height="58" fill="#FFFFFF"/>
-  <text x="64" y="610" font-family="Figtree" font-weight="800" font-size="26" fill="#D3122B">${esc(lines.info)}</text>
-  <text x="1136" y="610" text-anchor="end" font-family="Figtree" font-weight="600" font-size="22" fill="#17151B">Résultats · classement · rappels</text>
-</svg>`;
-
-const fontFiles = ['BigShouldersDisplay-Black.ttf', 'Figtree-SemiBold.ttf', 'Figtree-ExtraBold.ttf'].map(f => path.join(ROOT, 'assets', 'fonts', f));
-const png = new Resvg(svg, { font: { fontFiles, loadSystemFonts: false, defaultFontFamily: 'Figtree' }, fitTo: { mode: 'width', value: 1200 } }).render().asPng();
-await writeFile(path.join(ROOT, 'assets', 'og.png'), png);
-
-const version = createHash('sha1').update(png).digest('hex').slice(0, 10);
-const site = c.siteUrl || '';
-const image = `assets/og.png?v=${version}`;
-const block = `<!-- og:start (généré par scripts/og.mjs) -->
+export function previewTags({ title, description, url, image, club }) {
+  return `<!-- og:start -->
+<link rel="canonical" href="${html(url)}">
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="${esc(c.clubShort || 'VC Liévin')}">
+<meta property="og:site_name" content="${html(club)}">
 <meta property="og:locale" content="fr_FR">
-<meta property="og:url" content="${esc(site)}">
-<meta property="og:title" content="${esc(`${c.clubShort || 'VC Liévin'} · ${N(T)}`)}">
-<meta property="og:description" content="${esc(next ? `${lines.info.charAt(0) + lines.info.slice(1).toLowerCase()} : ${N(next.home)} – ${N(next.away)}. Résultats, classement et rappels de match.` : 'Résultats, classement et rappels de match.')}">
-<meta property="og:image" content="${esc(site ? new URL(image, site).href : image)}">
+<meta property="og:url" content="${html(url)}">
+<meta property="og:title" content="${html(title)}">
+<meta property="og:description" content="${html(description)}">
+<meta property="og:image" content="${html(image)}">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="${esc(next ? `Prochain match : ${N(next.home)} contre ${N(next.away)}` : N(T))}">
+<meta property="og:image:alt" content="${html(title)}">
 <meta name="twitter:card" content="summary_large_image">
 <!-- og:end -->`;
-const htmlPath = path.join(ROOT, 'index.html');
-const html = await readFile(htmlPath, 'utf8');
-const markers = /<!-- og:start[\s\S]*?<!-- og:end -->/;
-if (!markers.test(html)) throw new Error('Repères og:start / og:end absents d\'index.html');
-const updated = html.replace(markers, () => block);
-if (updated !== html) await writeFile(htmlPath, updated);
-console.log('• assets/og.png', next ? `(${N(next.home)} – ${N(next.away)})` : '(fin de saison)', `v=${version}`);
+}

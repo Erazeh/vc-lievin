@@ -47,25 +47,22 @@ jobs:
         continue-on-error: ${{ github.event_name == 'push' }}
         run: node scripts/update.mjs ${{ inputs.mode == 'quick' && '--quick' || '' }}
 
-      - name: Image d'aperçu des liens
-        run: node scripts/og.mjs
+      - name: Générer le site et les fiches match
+        run: npm run build
 
       - name: Enregistrer les nouvelles données
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data calendar assets/og.png index.html
+          git add data calendar
           git diff --cached --quiet || git commit -m "Données FFVB du $(TZ=Europe/Paris date +'%d/%m/%Y %H:%M')"
           git pull --rebase --autostash && git push
-
-      - name: Ne pas publier les outils
-        run: rm -rf node_modules
 
       - uses: actions/configure-pages@v6
 
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: .
+          path: dist
 
       # GitHub met parfois quelques secondes à rendre visible le paquet tout juste envoyé : on réessaie une fois.
       - id: deploiement

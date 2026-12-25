@@ -7,7 +7,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { inflateSync } from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildIcs, kickoff, matchEvent, teamName, prettyName } from '../assets/lib.js';
+import { buildIcs, kickoff, matchEvent, teamName, prettyName, seasonSlug } from '../assets/lib.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FFVB = 'https://www.ffvbbeach.org/ffvbapp';
@@ -17,6 +17,8 @@ const DATA_FILE = path.join(ROOT, 'data', 'data.json');
 const config = JSON.parse(await readFile(path.join(ROOT, 'site.config.json'), 'utf8'));
 const { season, codent, poule } = config;
 const previous = await readJson(DATA_FILE);
+const sameCompetition = previous?.source?.season === season && previous.source.codent === codent && previous.source.poule === poule;
+const prevMatches = new Map((sameCompetition ? previous.matches : []).map(m => [m.code, m]));
 const log = (...a) => console.log('•', ...a);
 // --quick : calendrier et classement seulement (soirs de match), on reprend salles, couleurs et trajets de la veille.
 const QUICK = process.argv.includes('--quick');
@@ -43,6 +45,7 @@ async function fetchBuffer(url, opts = {}, tries = 3) {
 
 const decodeEntities = s => s
   .replace(/&nbsp;/g, ' ').replace(/&quot;/g, '"').replace(/&#0*39;|&apos;/g, "'")
+  .replace(/&([eE])acute;/g, (_, letter) => letter === 'e' ? 'é' : 'É')
   .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n)).replace(/&amp;/g, '&');
 const cellText = h => decodeEntities(h.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
 const clean = s => (s && s.trim() ? s.trim() : null);
@@ -80,9 +83,14 @@ function parseMatches(rows) {
     const head = c[0] ?? '';
     const j = head.match(/^Journ\S*e\s+(\d+)/i);
     if (j && c.length <= 2) { journee = Number(j[1]); continue; }
-    if (!/^[A-Z0-9]{2,4}\d{3}$/.test(head) || c.length < 6 || !/^\d{1,2}\/\d{1,2}\/(?:\d{2}|\d{4})$/.test(c[1])) continue;
+    if (!/^[A-Z0-9]{2,4}\d{3}$/.test(head) || c.length < 6) continue;
+    const dated = /^\d{1,2}\/\d{1,2}\/(?:\d{2}|\d{4})$/.test(c[1]);
+    const postponed = [c[1], c[2], c[6], c[7], c[8]].some(value => /(?<!\p{L})report[ée]e?(?!\p{L})/iu.test(value ?? ''));
+    const prev = prevMatches.get(head);
+    const sameTeams = prev?.home === c[3] && prev.away === c[5];
+    if (!dated && !(postponed && sameTeams)) continue;
     const time = /^(?:[01]?\d|2[0-3]):[0-5]\d$/.test(c[2]) ? c[2].padStart(5, '0') : null;
-    const m = { code: head, journee, date: isoDate(c[1]), time, home: c[3], away: c[5] };
+    const m = { code: head, journee, date: dated ? isoDate(c[1]) : prev.date, time, home: c[3], away: c[5] };
     if (/^\d+$/.test(c[6] ?? '') && /^\d+$/.test(c[7] ?? '')) {
       const detail = c[8] ?? '';
       m.played = true;
@@ -96,7 +104,11 @@ function parseMatches(rows) {
       m.sheetUrl = `${FFVB}/resu/ffvolley_fdme.php?saison=${season}&codent=${codent}&codmatch=${head}`;
     } else {
       m.played = false;
-      m.venueName = clean(c[7]);
+      if (postponed) {
+        m.postponed = true;
+        m.time = sameTeams ? prev.time : time;
+      }
+      m.venueName = postponed ? (sameTeams ? prev.venueName ?? null : null) : clean(c[7]);
       m.referee = clean(c[9]);
     }
     out.push(m);
@@ -276,10 +288,13 @@ function addVenue(v) {
 }
 
 const now = Date.now();
-const upcoming = matches.filter(m => !m.played).sort((a, b) => kickoff(a) - kickoff(b));
+const isOurs = m => m.home === config.team || m.away === config.team;
+const usBefore = sameCompetition ? previous.standings.find(s => s.team === config.team) : null;
+const usAfter = standings.find(s => s.team === config.team);
+const newResults = matches.filter(m => isOurs(m) && m.played && prevMatches.get(m.code)?.played === false);
+const upcoming = matches.filter(m => !m.played && !m.postponed).sort((a, b) => kickoff(a) - kickoff(b));
 const ficheCodes = [];
 const covered = new Set();
-const isOurs = m => m.home === config.team || m.away === config.team;
 // Les 3 prochains matchs de l'équipe, puis de quoi couvrir tous les clubs de la poule.
 for (const m of upcoming.filter(isOurs).slice(0, 3)) { ficheCodes.push(m.code); covered.add(m.home).add(m.away); }
 for (const m of upcoming) {
@@ -310,8 +325,6 @@ for (const code of QUICK ? [] : ficheCodes) {
 log(QUICK ? 'mode rapide : fiches de match non relues' : `${ficheCodes.length} fiches de match lues`);
 
 // Salle de chaque match.
-const sameCompetition = previous?.source?.season === season && previous.source.codent === codent && previous.source.poule === poule;
-const prevMatches = new Map((sameCompetition ? previous.matches : []).map(m => [m.code, m]));
 function findVenueByName(name, team) {
   const n = norm(name);
   const own = [teams[team]?.mainVenue, teams[team]?.backupVenue].filter(Boolean);
@@ -324,13 +337,24 @@ for (const m of matches) {
   const prev = old?.home === m.home && old.away === m.away ? old : null;
   const previousVenue = venues[prev?.venue] ? prev.venue : null;
   if (m.played) {
+    if (prev?.played) {
+      if (prev.resultPublishedAt) m.resultPublishedAt = prev.resultPublishedAt;
+      if (prev.rankAtPublication && prev.sets.join('-') === m.sets.join('-')) m.rankAtPublication = prev.rankAtPublication;
+    } else if (prev) {
+      m.resultPublishedAt = new Date(now).toISOString();
+      if (usBefore && newResults.length === 1 && newResults[0] === m) {
+        m.rankAtPublication = { before: usBefore.rank, after: usAfter.rank };
+      }
+    }
     m.venue = previousVenue ?? (prev?.venueName ? findVenueByName(prev.venueName, m.home) : teams[m.home]?.mainVenue ?? null);
     m.venueGuessed = Boolean(m.venue && (previousVenue ? prev.venueGuessed : !prev?.venueName));
     if (prev?.venueName) m.venueName = prev.venueName;
   } else {
+    if (prev && (prev.postponed || prev.date !== m.date) && !m.postponed) m.rescheduled = true;
+    else if (prev?.rescheduled && !m.postponed) m.rescheduled = true;
     const unchanged = norm(m.venueName) === norm(prev?.venueName) && (m.venueName || m.date === prev?.date);
     m.venue = ficheVenues[m.code] ?? (unchanged ? previousVenue : null) ?? (m.venueName ? findVenueByName(m.venueName, m.home) : null);
-    if (!m.venue && m.venueName) missing.push(m);
+    if (!m.postponed && !m.venue && m.venueName) missing.push(m);
   }
 }
 for (const m of QUICK ? [] : missing.slice(0, 10)) {
@@ -380,6 +404,11 @@ const data = {
 };
 
 await mkdir(path.join(ROOT, 'data'), { recursive: true });
+if (previous?.source?.season && previous.source.season !== season) {
+  const archives = path.join(ROOT, 'data', 'seasons');
+  await mkdir(archives, { recursive: true });
+  await writeFile(path.join(archives, `${seasonSlug(previous.source.season)}.json`), JSON.stringify(previous, null, 1) + '\n');
+}
 await writeFile(DATA_FILE, JSON.stringify(data, null, 1) + '\n');
 log('data/data.json écrit');
 

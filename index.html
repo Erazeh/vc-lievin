@@ -4,9 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>VC Liévin R1</title>
-<meta name="claude:viewport-fit-sides" content="cover">
 <meta name="description" content="Liévin 2, Régionale 1 Masculins Hauts-de-France : prochain match, résultats, classement, salles et itinéraires. Mis à jour chaque jour depuis la FFVB.">
-<meta name="theme-color" content="#D3122B">
+<meta name="theme-color" content="#101013">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -27,9 +26,43 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="assets/icon-180.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800;900&family=Figtree:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap">
+<script>
+  try {
+    if (localStorage.getItem('vcl:theme') === 'light') document.documentElement.dataset.theme = 'light';
+  } catch {}
+  if (location.hash && location.hash !== '#accueil') document.documentElement.classList.add('deep-link');
+  document.addEventListener('error', event => {
+    const img = event.target;
+    if (img instanceof HTMLScriptElement && img.type === 'module') {
+      // Garder les horaires, l’adresse et les liens statiques si le module ne charge pas.
+      document.documentElement.classList.remove('deep-link');
+      const notice = document.getElementById('load-failure');
+      if (notice) {
+        notice.querySelector('a').href = location.href;
+        notice.hidden = false;
+      }
+      document.getElementById('fresh')?.addEventListener('click', () => location.reload());
+      return;
+    }
+    if (!(img instanceof HTMLImageElement)) return;
+    if (img.alt === '') img.hidden = true;
+    if (img.closest('.fixture-qr')) {
+      img.nextElementSibling.hidden = true;
+      const note = document.createElement('p');
+      note.className = 'note';
+      note.textContent = 'QR code indisponible. Vous pouvez copier le lien de la fiche.';
+      img.replaceWith(note);
+    }
+  }, true);
+</script>
+<link rel="preload" href="assets/fonts/anton.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/figtree.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="modulepreload" href="assets/lib.js">
+<link rel="modulepreload" href="assets/match.js">
+<link rel="modulepreload" href="assets/icons.js">
+<link rel="modulepreload" href="assets/calendar.js">
+<link rel="modulepreload" href="assets/poster.js">
+<link rel="modulepreload" href="assets/qr.js">
 <link rel="stylesheet" href="assets/styles.css">
 <script type="module" src="assets/app.js"></script>
 </head>
@@ -48,15 +81,19 @@
       <a href="#stats" data-nav="stats">Stats</a>
     </nav>
     <div class="topbar__tools">
-      <button class="fresh" id="fresh" type="button" data-action="refresh"><span>Chargement…</span></button>
+      <button class="fresh" id="fresh" type="button" data-action="refresh"><span>FFVB</span></button>
       <a class="iconbtn appbtn" id="appbtn" href="#app" data-nav="app" aria-label="Installer l'application"></a>
       <button class="iconbtn" id="theme" type="button" data-action="theme" aria-label="Changer de thème"></button>
     </div>
   </div>
 </header>
-<main class="wrap" id="app" aria-live="polite">
+<aside class="load-failure" id="load-failure" role="alert" hidden>
+  Chargement incomplet. Vérifiez la date du match avant de partir.
+  <a href="./">Recharger la page</a>
+</aside>
+<noscript><p class="load-failure">Activez JavaScript pour actualiser les horaires et accéder au calendrier complet.</p></noscript>
+<main class="wrap" id="app" tabindex="-1">
   <div class="skeleton" aria-label="Chargement du calendrier FFVB"><div></div><div></div><div></div></div>
-  <noscript><p>Ce site a besoin de JavaScript pour afficher le calendrier.</p></noscript>
 </main>
 <footer class="foot"><div class="foot__in" id="foot"></div></footer>
 <nav class="tabbar" aria-label="Sections">

@@ -4,38 +4,52 @@ Le site de l'équipe **Liévin 2** (Régionale 1 Masculins Hauts-de-France, poul
 [calendrier officiel FFVB](https://www.ffvbbeach.org/ffvbapp/resu/vbspo_calendrier.php?saison=2026/2027&codent=LIFL&poule=1MA)
 et mis à jour automatiquement plusieurs fois par jour.
 
-## Ce que propose le site
+## Le match de l’équipe
 
-- **Accueil** : prochain match, infos pratiques le jour J ou dernier résultat selon le moment, avec le classement
-  et le récapitulatif de la journée. Le compte à rebours apparaît à l’approche du coup d’envoi.
-- **Fiche match** : lien permanent par saison et code FFVB, par exemple `match/2026-2027/1MA045/`.
-  Le même lien affiche l’avant-match, un report éventuel et le résultat officiel. L’aperçu WhatsApp est généré
-  avec le contenu de la fiche. Itinéraire, agenda et QR code téléchargeable restent accessibles depuis la même page.
-- **Calendrier** : les 18 matchs (filtres domicile / extérieur / à venir / joués), détail de chaque rencontre,
-  feuille de match officielle, ajout à l'agenda, et toute la poule journée par journée.
-- **Abonnement agenda** : `calendar/lievin-2.ics` se met à jour tout seul dans le téléphone des joueurs et supporters
-  (changement d'horaire, report, score).
-- **Classement** : tableau complet, forme sur 5 matchs, évolution des places semaine par semaine,
-  simulateur « Et si… ? ».
-- **Adversaires** : rose des déplacements, kilométrage de la saison, fiche de chaque équipe (salles, résultats,
-  confrontations).
-- **Stats** : sets, tie-breaks, sets serrés, domicile / extérieur, écart de points set par set, attaque et défense
-  comparées, records.
-- **Affiches** en format publication (1080 × 1350) et story (1080 × 1920), application installable sur l'écran d'accueil
-  du téléphone, thème clair et sombre.
+- **En déplacement**, l’accueil donne le départ conseillé depuis Liévin, la durée estimée du trajet,
+  le coup d’envoi et l’arrivée visée. Le bouton Itinéraire ouvre le guidage. Toucher la salle permet
+  de choisir l’application ou de copier l’adresse.
+- **À domicile**, l’arrivée conseillée passe en premier. L’action principale ajoute le match à l’agenda
+  en semaine et ouvre l’itinéraire le jour J.
+- **Le jour du match**, les heures sont locales à Paris. L’estimation du départ retranche le délai
+  d’arrivée et le trajet, puis arrondit aux cinq minutes inférieures. Elle ne tient pas compte du trafic.
+  Une salle incertaine ou un report supprime les indications de trajet. Le score reste en attente
+  jusqu’à publication par la FFVB.
+- **Après le match**, les scores de l’équipe, les sets et les affiches placent Liévin en premier.
+  Le calendrier de poule conserve l’ordre domicile / extérieur de la fédération.
+- Chaque **fiche** garde son adresse au fil des changements, par exemple `match/2026-2027/1MA046/`.
+  Elle permet de copier le lien, télécharger son QR code et créer une affiche de 1080 × 1350 ou 1080 × 1920 pixels.
+
+## Suivre la saison
+
+- Le **calendrier** conserve les filtres dans l’adresse. Le retour depuis une fiche replace la rencontre
+  dans la liste. Ouvrir `#calendrier?vue=club&lieu=away` pour nos déplacements ou `#calendrier?vue=poule&j=10` pour la J10.
+- L’**abonnement** à `calendar/lievin-2.ics` reprend les changements lors des synchronisations de l’agenda.
+  Un fichier importé une seule fois doit être vérifié manuellement après un changement.
+- Le **classement** présente les points et les matchs joués. Le simulateur permet de jouer plusieurs
+  journées et de réinitialiser ses choix sans modifier le classement officiel.
+- **Adversaires** donne les prochains duels, les résultats des matchs aller et les salles.
+  La rose situe les clubs à vol d’oiseau. Le tableau donne les trajets en voiture.
+- **Statistiques** regroupe les tie-breaks, les sets serrés, les bilans à domicile et à l’extérieur,
+  l’attaque, la défense et les records.
+
+Les [contrôles visuels et fonctionnels](design-qa.md) incluent des captures pour mobile et ordinateur.
+Les trois photos d’ambiance de `assets/photos` sont des illustrations générées. Les polices Anton
+et Figtree et les icônes Tabler sont hébergées avec le site. Leurs licences figurent dans `assets/`.
 
 ## Application iPhone et Android
 
-Le site est une **application web installable** : une seule app pour iPhone et Android, sans App Store ni Play Store,
-sans compte, gratuite et toujours à jour.
+Le site s’installe depuis le navigateur sur iPhone et Android, sans compte.
 
 - Page **Application** (`#app`, bouton téléphone en haut) : étapes d'installation adaptées à l'appareil détecté
   (iPhone, Android, ordinateur), alerte si le lien est ouvert dans Instagram / Facebook / Messenger,
   bouton d'installation en un geste sur Android et ordinateur.
 - **QR code** à montrer à l'entraînement et **affiche à imprimer** pour le gymnase : le code ouvre directement la page
   d'installation.
-- Une fois installée : plein écran, fonctionne hors connexion, raccourcis (appui long sur l'icône Android),
-  données rechargées à chaque retour dans l'app, pastille sur l'icône quand un résultat arrive.
+- Après un premier chargement en ligne et la mise en cache, l’application peut afficher la dernière
+  publication enregistrée et les fiches de la saison en cas de coupure. La mention **En cache**
+  identifie ces données. Toucher l’indicateur FFVB pour réessayer. Les services de guidage
+  et de partage conservent leurs propres exigences de connexion.
 
 ## Notifications
 
@@ -121,4 +135,6 @@ npm run serve
 
 Puis ouvrir http://localhost:8080. Le serveur utilise les données déjà présentes dans le dépôt.
 Pour relire la FFVB et reconstruire le site, lancer `npm run update` puis `npm run build`.
-`npm test` vérifie les états de match, la génération des pages et la stabilité de leurs liens.
+`npm test` vérifie les horaires, le calendrier, les états du match, les fiches, les archives et le cache.
+`npm run build` reconstruit `dist/` à partir des données locales, y compris les aperçus et les QR codes.
+Pour tester le service de notifications séparément, utiliser `npm ci --prefix push` puis `npm test --prefix push`.

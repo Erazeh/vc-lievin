@@ -36,8 +36,10 @@ test('la fiche et son aperçu survivent à la publication du score et au changem
   const source = path.join(tmp, 'data', 'data.json');
   const data = JSON.parse(await readFile(source, 'utf8'));
   const season = data.source.season;
-  const m = data.matches.find(m => !m.played && [m.home, m.away].includes(data.config.team));
-  m.postponed = true;
+  const m = data.matches.find(m => m.home === data.config.team);
+  Object.assign(m, { played: false, postponed: true, sets: null, setScores: [], sheetUrl: null });
+  // Limite la génération à un match témoin, y compris si la saison est terminée.
+  data.matches = [m];
   await writeFile(source, JSON.stringify(data));
   const ics = buildIcs({ name: 'Test', events: [matchEvent(m, data)] });
   assert.match(ics, /STATUS:CANCELLED/);
@@ -53,6 +55,10 @@ test('la fiche et son aperçu survivent à la publication du score et au changem
   assert.ok(before.includes('<base href="../../../">'));
   const image = await readFile(path.join(dir, 'og.png'));
   const qr = await readFile(path.join(dir, 'qr.png'));
+  const currentQr = async () => JSON.parse(await readFile(path.join(tmp, 'dist', 'match', 'qr.json'), 'utf8'));
+  const worker = async () => readFile(path.join(tmp, 'dist', 'sw.js'), 'utf8');
+  const installed = await worker();
+  assert.deepEqual(await currentQr(), { [route + 'qr.png']: qr.toString('base64') });
   assert.ok(qr.readUInt32BE(16) > 160);
   assert.equal(image.readUInt32BE(16), 1200);
   assert.equal(image.readUInt32BE(20), 630);
@@ -65,12 +71,16 @@ test('la fiche et son aperçu survivent à la publication du score et au changem
   assert.ok(result.includes(`<link rel="canonical" href="${url}">`));
   assert.notDeepEqual(await readFile(path.join(dir, 'og.png')), image);
   assert.deepEqual(await readFile(path.join(dir, 'qr.png')), qr);
+  assert.equal(await worker(), installed);
   const archive = path.join(tmp, 'data', 'seasons');
   await mkdir(archive, { recursive: true });
   await writeFile(path.join(archive, season.replace('/', '-') + '.json'), JSON.stringify(data));
-  data.source.season = '2027/2028';
+  const year = Number(season.slice(0, 4)) + 1;
+  data.source.season = `${year}/${year + 1}`;
   await writeFile(source, JSON.stringify(data));
   await build();
   assert.equal(await page(), result);
-  assert.ok((await readFile(path.join(tmp, 'dist', matchPath(data.source.season, m.code), 'index.html'), 'utf8')).includes('2027-2028'));
+  assert.notEqual(await worker(), installed);
+  assert.deepEqual(Object.keys(await currentQr()), [matchPath(data.source.season, m.code) + 'qr.png']);
+  assert.ok((await readFile(path.join(tmp, 'dist', matchPath(data.source.season, m.code), 'index.html'), 'utf8')).includes(`${year}-${year + 1}`));
 });

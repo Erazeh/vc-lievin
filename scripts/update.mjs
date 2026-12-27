@@ -7,7 +7,7 @@ import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { inflateSync } from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildIcs, kickoff, matchEvent, teamName, prettyName, seasonSlug } from '../assets/lib.js';
+import { buildIcs, kickoff, matchEvent, teamName, prettyName, seasonSlug, wasRescheduled } from '../assets/lib.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FFVB = 'https://www.ffvbbeach.org/ffvbapp';
@@ -350,8 +350,7 @@ for (const m of matches) {
     m.venueGuessed = Boolean(m.venue && (previousVenue ? prev.venueGuessed : !prev?.venueName));
     if (prev?.venueName) m.venueName = prev.venueName;
   } else {
-    if (prev && (prev.postponed || prev.date !== m.date) && !m.postponed) m.rescheduled = true;
-    else if (prev?.rescheduled && !m.postponed) m.rescheduled = true;
+    if (wasRescheduled(prev, m)) m.rescheduled = true;
     const unchanged = norm(m.venueName) === norm(prev?.venueName) && (m.venueName || m.date === prev?.date);
     m.venue = ficheVenues[m.code] ?? (unchanged ? previousVenue : null) ?? (m.venueName ? findVenueByName(m.venueName, m.home) : null);
     if (!m.postponed && !m.venue && m.venueName) missing.push(m);

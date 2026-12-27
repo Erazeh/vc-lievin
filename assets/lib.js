@@ -102,6 +102,13 @@ export const MATCH_STATUS = {
   upcoming: 'Match à venir'
 };
 
+// L’agenda importé sur le téléphone doit aussi être vérifié si seule l’heure a changé.
+export function wasRescheduled(previous, match) {
+  if (!previous || match.played || match.postponed) return false;
+  return Boolean(previous.postponed || previous.rescheduled || previous.date !== match.date
+    || (previous.time ?? null) !== (match.time ?? null));
+}
+
 /** Match mis en avant, des préparatifs jusqu'au lendemain du résultat. */
 export function featuredMatch(sortedMatches, now = Date.now()) {
   const active = sortedMatches.filter(m => !m.played && !m.postponed);
@@ -112,7 +119,8 @@ export function featuredMatch(sortedMatches, now = Date.now()) {
   if (todayMatch) return todayMatch;
   const recent = sortedMatches.filter(m => m.date >= yesterday && m.date <= today && (m.played || m.postponed || m.date < today)).at(-1);
   const publishedRecently = last?.resultPublishedAt && parisDay(new Date(last.resultPublishedAt)) >= yesterday;
-  return recent ?? (publishedRecently ? last : null) ?? active.find(m => m.date >= today) ?? last ?? sortedMatches.at(-1);
+  // La dernière journée peut encore attendre sa feuille, même plusieurs jours après.
+  return recent ?? (publishedRecently ? last : null) ?? active.find(m => m.date >= today) ?? sortedMatches.at(-1);
 }
 
 export function seasonSlug(season) {
@@ -223,10 +231,16 @@ export function buildIcs({ name, events, now = new Date() }) {
   return L.map(fold).join('\r\n') + '\r\n';
 }
 
+// Une commune seule ne désigne pas l’entrée d’une salle.
+export const hasCoords = v => Number.isFinite(v?.lat) && Number.isFinite(v?.lon)
+  && Math.abs(v.lat) <= 90 && Math.abs(v.lon) <= 180 && (v.lat !== 0 || v.lon !== 0)
+  && !['locality', 'municipality'].includes(v.geoPrecision);
+
 /** Évènement .ics d'un match, à partir des données du site. */
 export function matchEvent(m, data, { emoji = true } = {}) {
   const c = data.config;
-  const v = m.venue ? data.venues[m.venue] : null;
+  const confirmed = !m.postponed && !m.venueGuessed;
+  const v = confirmed && m.venue ? data.venues[m.venue] : null;
   const home = teamName(m.home, c), away = teamName(m.away, c);
   const own = m.home === c.team || m.away === c.team;
   const url = c.siteUrl && own ? new URL(matchPath(data.source.season, m.code), c.siteUrl).href : c.siteUrl;
@@ -234,20 +248,22 @@ export function matchEvent(m, data, { emoji = true } = {}) {
     ? `${home} ${m.sets[0]}-${m.sets[1]} ${away}`
     : `${m.postponed ? 'Reporté · ' : emoji ? '🏐 ' : ''}${home} – ${away}`;
   const lines = [`${data.source.pouleLabel} · Journée ${m.journee}`];
-  if (v) lines.push(`${prettyName(v.name)}${v.street ? ' — ' + prettyName(v.street) : ''}${v.city ? ', ' + v.postcode + ' ' + prettyCity(v.city) : ''}`);
-  else if (m.venueName) lines.push(prettyName(m.venueName));
+  const address = v && [v.postcode, prettyCity(v.city)].filter(Boolean).join(' ');
+  if (v) lines.push(`${prettyName(v.name)}${v.street ? ' — ' + prettyName(v.street) : ''}${address ? ', ' + address : ''}`);
+  else if (confirmed && m.venueName) lines.push(prettyName(m.venueName));
+  else if (!m.played && !m.postponed) lines.push('Salle à confirmer');
   if (m.referee) lines.push(`Arbitrage : ${prettyName(m.referee)}`);
   if (m.played && m.setScores?.length) lines.push(`Sets : ${m.setScores.map(s => s.join('-')).join(', ')}`);
   if (m.sheetUrl) lines.push(`Feuille de match : ${m.sheetUrl}`);
   if (url) lines.push(`Toutes les infos : ${url}`);
   const location = v
-    ? [prettyName(v.name), v.street && prettyName(v.street), v.postcode && `${v.postcode} ${prettyCity(v.city)}`].filter(Boolean).join(', ')
-    : (m.venueName ? prettyName(m.venueName) : '');
+    ? [prettyName(v.name), v.street && prettyName(v.street), address].filter(Boolean).join(', ')
+    : (confirmed && m.venueName ? prettyName(m.venueName) : '');
   return {
     uid: `${m.code}-${data.source.season.replace('/', '-')}@vc-lievin-r1`,
     date: m.date, time: m.time, durationMin: c.matchDurationMinutes,
     summary, description: lines.join('\n'), location, cancelled: m.postponed,
-    geo: v?.lat != null ? [v.lat, v.lon] : null,
+    geo: hasCoords(v) ? [v.lat, v.lon] : null,
     url: url || null
   };
 }

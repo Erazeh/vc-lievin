@@ -9,9 +9,8 @@
   "scope": "./",
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],
-  "orientation": "portrait",
-  "background_color": "#D3122B",
-  "theme_color": "#D3122B",
+  "background_color": "#101013",
+  "theme_color": "#101013",
   "categories": ["sports"],
   "icons": [
     { "src": "assets/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
